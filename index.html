@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Penentuan Tingkat Kekuatan Password - Fuzzy Mamdani</title>
+  <meta name="description" content="Demo sistem fuzzy Mamdani untuk menilai kekuatan password berdasarkan panjang, variasi karakter, dan kemiripan dengan password umum.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <p class="eyebrow">Proyek Komputasi Lunak · Kelompok 3 Kelas A · Universitas Muhammadiyah Purwokerto</p>
+      <h1>Penentuan Tingkat Kekuatan Password Pengguna Menggunakan Logika <em>Fuzzy</em> Metode Mamdani</h1>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card input-card">
+      <label for="pw" class="label">Masukkan password yang ingin dinilai</label>
+      <div class="pw-row">
+        <input id="pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ketik password di sini">
+        <button id="toggle" type="button" class="ghost" aria-label="Tampilkan password">Tampilkan</button>
+      </div>
+      <p class="note">Password hanya dihitung di perangkatmu dan <strong>tidak dikirim atau disimpan</strong> ke mana pun. Sebaiknya jangan memakai password asli yang masih dipakai.</p>
+      <div class="samples">
+        <span>Contoh uji:</span>
+        <div id="sampleList"></div>
+      </div>
+    </section>
+
+    <section id="result" class="card result-card" hidden>
+      <div class="score-head">
+        <div>
+          <p class="label">Skor kekuatan (hasil defuzzifikasi centroid)</p>
+          <p class="score"><span id="scoreVal">0</span><small>/100</small></p>
+        </div>
+        <span id="catBadge" class="badge">-</span>
+      </div>
+      <div class="meter" aria-hidden="true">
+        <div class="zone z-lemah">Lemah &lt;40</div><div class="zone z-sedang">Sedang 40–&lt;70</div><div class="zone z-kuat">Kuat ≥70</div>
+        <div id="meterPin" class="pin"></div>
+      </div>
+    </section>
+
+    <section id="steps" hidden>
+      <article class="card step">
+        <h2><span class="num">1</span>Ekstraksi fitur (input crisp)</h2>
+        <div class="feat-grid" id="features"></div>
+      </article>
+
+      <article class="card step">
+        <h2><span class="num">2</span>Fuzzifikasi</h2>
+        <p class="muted">Nilai crisp tiap input diubah menjadi derajat keanggotaan μ pada himpunan fuzzy-nya. Garis putus-putus menunjukkan posisi nilai input.</p>
+        <div class="charts3">
+          <figure><figcaption>Panjang password (karakter)</figcaption><div id="chartPanjang"></div><div class="mu" id="muPanjang"></div></figure>
+          <figure><figcaption>Variasi jenis karakter (0–4)</figcaption><div id="chartVariasi"></div><div class="mu" id="muVariasi"></div></figure>
+          <figure><figcaption>Kemiripan dengan password umum (%)</figcaption><div id="chartKemiripan"></div><div class="mu" id="muKemiripan"></div></figure>
+        </div>
+      </article>
+
+      <article class="card step">
+        <h2><span class="num">3</span>Inferensi: aplikasi fungsi implikasi (MIN)</h2>
+        <p class="muted">Aturan yang aktif adalah aturan dengan α-predikat &gt; 0, yaitu α = min(μPanjang, μVariasi, μKemiripan).</p>
+        <div class="table-scroll"><table id="firedTable"><thead><tr><th>Aturan</th><th>IF panjang</th><th>AND variasi</th><th>AND kemiripan</th><th>THEN kekuatan</th><th>α-predikat</th></tr></thead><tbody></tbody></table></div>
+        <details>
+          <summary>Lihat seluruh 27 aturan fuzzy</summary>
+          <div class="table-scroll"><table id="allRules"><thead><tr><th>No</th><th>Panjang</th><th>Variasi</th><th>Kemiripan</th><th>Kekuatan</th></tr></thead><tbody></tbody></table></div>
+        </details>
+      </article>
+
+      <article class="card step">
+        <h2><span class="num">4</span>Komposisi aturan (MAX) dan defuzzifikasi centroid</h2>
+        <p class="muted">Hasil implikasi semua aturan aktif digabung dengan operator MAX, lalu titik pusat daerahnya dihitung: z* = Σ z·μ(z) / Σ μ(z).</p>
+        <div id="chartOutput"></div>
+        <p class="centroid-text" id="centroidText"></p>
+      </article>
+
+      <article class="card step feedback">
+        <h2><span class="num">5</span>Penilaian pengguna</h2>
+        <p>Menurut kamu, kategori yang paling tepat untuk password ini apa?</p>
+        <div class="choice" id="choice">
+          <button type="button" data-cat="Lemah" class="c-lemah">Lemah</button>
+          <button type="button" data-cat="Sedang" class="c-sedang">Sedang</button>
+          <button type="button" data-cat="Kuat" class="c-kuat">Kuat</button>
+        </div>
+        <button id="sendBtn" type="button" class="primary" disabled>Kirim penilaian</button>
+        <p class="note" id="sendStatus">Yang disimpan hanya angka fitur, skor, kategori sistem, dan pilihanmu. Password tidak ikut disimpan.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Metode: Fuzzy Inference System Mamdani (implikasi MIN, komposisi MAX, defuzzifikasi centroid). Daftar password umum yang dipakai masih berupa daftar contoh kecil, bukan basis data kebocoran yang lengkap.</p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="fuzzy-engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
