@@ -8,6 +8,7 @@ Hasilnya sudah dicocokkan dengan versi Python pada 625 password uji (selisih sko
 ## Isi folder
 - `index.html`, `style.css`, `app.js` — tampilan web
 - `liquid.js` — efek liquid glass (latar cair, pembiasan panel, animasi pegas). Hanya tampilan, tidak ada hitungan fuzzy
+- `fonts/` — font Figtree (lisensi SIL OFL, lihat `fonts/OFL.txt`)
 - `fuzzy-engine.js` — mesin fuzzy Mamdani
 - `config.js` — alamat dan anon key Supabase (kosong = penilaian pengguna nonaktif)
 - `supabase/setup.sql` — skrip pembuatan tabel penilaian di Supabase

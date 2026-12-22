@@ -58,22 +58,32 @@
   };
   let mood = "neutral";
   const palette = MOODS[darkQuery.matches ? "dark" : "light"].neutral.map(hex);
+  const edgeColor = [0, 0, 0];           // warna tepi atas/bawah halaman, menyatu dengan bilah browser
   const themeMeta = document.querySelector('meta[name="theme-color"]');
-  let themeShown = "";
+  let edgeShown = "", edgeAt = 0;
 
   // ---------- status interaksi ----------
-  const pointer = { x: innerWidth * 0.32, y: 120, sx: new Spring(innerWidth * 0.32, 60, 13), sy: new Spring(120, 60, 13), on: new Spring(0, 60, 14) };
-  const slosh = new Spring(0, 90, 9);
+  const pointer = { sx: new Spring(innerWidth * 0.32, 60, 13), sy: new Spring(120, 60, 13), on: new Spring(0, 60, 14) };
+  const slosh = new Spring(0, 70, 13);
   const merge = new Spring(0, 15, 7.4);
   const ripples = [];
   const panels = new Map();
   const frameCallbacks = [];
-  let lastScroll = scrollY, busyUntil = 0;
+  let lastScroll = scrollY, glide = scrollY, speed = 0, busyUntil = 0;
   const busy = ms => { busyUntil = Math.max(busyUntil, performance.now() + ms); };
 
-  function presenceOf(el) {
-    if (!panels.has(el)) panels.set(el, new Spring(1, 95, 15));
+  // Setiap panel digerakkan pegas di sini, bersamaan dengan penggambaran kacanya, supaya isi dan kaca tidak pernah berselisih.
+  function panelOf(el) {
+    if (!panels.has(el)) panels.set(el, { el, radius: 28, moved: false, alpha: new Spring(1, 95, 17), x: new Spring(0, 96, 13.4), y: new Spring(0, 96, 13.4), s: new Spring(1, 110, 15) });
     return panels.get(el);
+  }
+  function stepPanel(p, dt) {
+    const a = p.alpha.step(dt), x = p.x.step(dt), y = p.y.step(dt), z = p.s.step(dt);
+    if (x || y || z) {
+      const rest = !p.x.value && !p.y.value && p.s.value === 1;
+      p.el.style.transform = rest ? "" : `translate3d(${p.x.value.toFixed(2)}px,${p.y.value.toFixed(2)}px,0) scale(${p.s.value.toFixed(4)})`;
+    }
+    return a || x || y || z;
   }
 
   // ---------- shader ----------
@@ -84,34 +94,34 @@ uniform vec2 uRes; uniform float uScale; uniform vec2 uOrigin; uniform float uSc
 uniform float uTime; uniform vec3 uBase, uC1, uC2, uC3; uniform float uDark;
 uniform vec2 uPtr; uniform float uPtrOn; uniform float uSlosh; uniform float uMerge;
 uniform float uN; uniform vec4 uRect[${MAX_PANELS}]; uniform vec2 uRad[${MAX_PANELS}];
-uniform vec4 uRip[${MAX_RIPPLES}];
+uniform vec4 uRip[${MAX_RIPPLES}]; uniform float uRipN;
+uniform vec3 uEdge; uniform float uDocH;
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
 
 // Latar: lembaran cahaya terlipat yang mengalir pelan. soft = tingkat buram kaca.
 vec3 wall(vec2 p, float soft){
   float S = max(uView.x, uView.y) * .92;
-  vec2 q = vec2(p.x - uView.x * .5, p.y - uScroll * .35) / S;
+  vec2 q = vec2(p.x - uView.x * .5, p.y - uScroll * .24) / S;
   q = mat2(.93, .37, -.37, .93) * q;
   float t = uTime;
   vec3 col = mix(uBase, uC2, .35 + .35 * sin(q.x * 2.1 + q.y * 1.4 + t * .11));
   float P = 1.42;
+  float w1 = 3.2 * (.0035 + soft * .55), w2 = 2.6 * (.075 + soft * .5), gain = .007 / (.007 + soft * .55);
+  vec3 glow = mix(vec3(1.), uC3 + .22, uDark);
   for (int i = 0; i < 5; i++){
     float f = float(i);
-    float y = f * .29 + .115 * sin(q.x * (1.7 + f * .33) + t * (.13 + f * .021) + f * 1.9)
-                      + .045 * sin(q.x * (4.1 - f * .4) - t * .19 + f * 3.1);
+    float s1 = sin(q.x * (1.7 + f * .33) + t * (.13 + f * .021) + f * 1.9);
+    float y = f * .29 + .115 * s1 + .045 * sin(q.x * (4.1 - f * .4) - t * .19 + f * 3.1);
     float d = mod(q.y - y, P);
-    float dd = d > P * .5 ? d - P : d;
-    float k = 3.6 + f * .7;
-    float edge = smoothstep(-soft, soft, dd);
-    float fold = max(edge * exp(-max(dd, 0.) * k), (1. - edge) * exp(-d * k));
-    float mixer = .5 + .5 * sin(f * 2.2 + q.x * 1.5 + t * .07);
-    vec3 sheet = mix(uC1, uC3, clamp(mixer * .8 + .45 * exp(-max(dd, 0.) * 11.), 0., 1.));
+    float dd = d > P * .5 ? d - P : d, x = max(dd, 0.), a = abs(dd);
+    float fall = exp(-x * (3.6 + f * .7));
+    float fold = smoothstep(-soft, soft, dd) * fall * (1. - smoothstep(.40, .71, x));
+    vec3 sheet = mix(uC1, uC3, clamp((.5 + .5 * sin(f * 2.2) * s1) * .8 + .45 * fall * fall * fall, 0., 1.));
     col = mix(col, sheet, fold * mix(.74, .78, uDark));
-    float crest = exp(-abs(dd) / (.0035 + soft * .55)) * (.007 / (.007 + soft * .55));
-    float veil = exp(-abs(dd) / (.075 + soft * .5));
-    vec3 glow = mix(vec3(1.), uC3 + .22, uDark);
-    col = mix(col, glow, crest * mix(.62, .42, uDark) + veil * mix(.20, .07, uDark));
+    float crest = max(0., 1. - a / w1), veil = max(0., 1. - a / w2);
+    crest *= crest; veil *= veil;
+    col = mix(col, glow, crest * gain * mix(.62, .42, uDark) + veil * mix(.22, .08, uDark));
   }
   return col;
 }
@@ -130,7 +140,6 @@ float scene(vec2 p){
   }
   return d;
 }
-
 // Kepekatan kaca di titik p, diambil dari panel terdekat
 float presence(vec2 p){
   float d = 1e5, a = 0.;
@@ -146,8 +155,8 @@ float presence(vec2 p){
 vec2 warp(vec2 p){
   vec2 o = vec2(0.);
   for (int i = 0; i < ${MAX_RIPPLES}; i++){
+    if (float(i) >= uRipN) break;
     vec4 r = uRip[i];
-    if (r.w <= 0.) continue;
     vec2 v = p - r.xy; float l = length(v) + .001;
     float x = (l - r.z * 520.) / 58.;
     o += v / l * sin(x * 2.1) * exp(-x * x) * r.w * exp(-r.z * 2.1);
@@ -161,22 +170,29 @@ void main(){
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uScale + uOrigin;
   vec2 w = warp(p);
   float d = scene(p);
-  float solid = presence(p);
+  float solid = d < 120. ? presence(p) : 0.;
   float inside = clamp(.5 - d * uScale, 0., 1.) * solid;
   vec3 col = vec3(0.);
 
   if (inside < 1.){
     col = wall(p + w, .010);
+    float rim = max(smoothstep(130., 0., p.y), smoothstep(uDocH - 190., uDocH, p.y));
+    col = mix(col, uEdge, rim);
+    if (solid > 0.){
     float s = scene(p - vec2(0., 16.));
     vec3 shade = mix(uC3 * .62 + .12, vec3(.12), uDark);
     col *= mix(vec3(1.), shade, solid * mix(.34, .50, uDark) * exp(-max(s, 0.) / 26.));
     col *= mix(vec3(1.), shade, solid * mix(.24, .26, uDark) * exp(-max(d, 0.) / 3.5));
+    }
   }
   if (inside > 0.){
-    vec2 e = vec2(1.2, 0.);
-    vec2 n = vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx));
-    n /= max(length(n), 1e-4);
     float t = clamp(1. + d / 30., 0., 1.);
+    vec2 n = vec2(0.);
+    if (t > 0.){
+      vec2 e = vec2(1.2, 0.);
+      n = vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx));
+      n /= max(length(n), 1e-4);
+    }
     float bend = 1. - sqrt(max(1. - t * t, 0.));
     vec2 off = -n * bend * 96. + w * .7 + vec2(0., uSlosh * (.25 + bend));
     float soft = mix(.13, .008, smoothstep(0., .5, t));
@@ -205,25 +221,32 @@ void main(){
   gl_FragColor = vec4(col, 1.);
 }`;
 
-  const canvas = document.getElementById("liquid");
-  let gl = null, loc = null, quality = 1, cssW = 0, cssH = 0, margin = 180, top = 0, viewH = innerHeight;
+  const first = document.getElementById("liquid"), stage = first && first.parentNode;
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;top:0;left:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none";
   document.body.appendChild(probe);
+  const UNIFORMS = ["uRes", "uScale", "uOrigin", "uScroll", "uView", "uTime", "uBase", "uC1", "uC2", "uC3", "uDark", "uPtr", "uPtrOn", "uSlosh", "uMerge", "uN", "uRect", "uRad", "uRip", "uRipN", "uEdge", "uDocH"];
+  let glass = false, quality = 1, cssW = 0, viewH = innerHeight, tileH = innerHeight, docH = 0;
 
-  function compile(type, src) {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || "shader");
-    return s;
-  }
-  function initGL() {
-    try {
-      gl = canvas && canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
+  // Halaman dilapisi tiga petak kanvas setinggi layar yang menempel pada halaman.
+  // Petak hanya berpindah saat berada di luar layar, jadi latar tidak pernah melompat waktu digulir.
+  class Tile {
+    constructor(canvas) {
+      this.canvas = canvas; this.index = null;
+      canvas.style.visibility = "hidden";
+      canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); this.gl = null; fail("konteks WebGL hilang"); });
+      canvas.addEventListener("webglcontextrestored", () => { try { this.init(); if (tiles.every(t => t.gl)) ready(); } catch (e) { fail(e.message); } });
+    }
+    init() {
+      const gl = this.canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
       if (!gl) throw new Error("WebGL tidak tersedia");
+      const compile = (type, src) => {
+        const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) || "shader");
+        return sh;
+      };
       const prog = gl.createProgram();
-      gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
-      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT)); gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || "link");
       gl.useProgram(prog);
@@ -231,83 +254,96 @@ void main(){
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       const a = gl.getAttribLocation(prog, "a");
       gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-      loc = {};
-      ["uRes", "uScale", "uOrigin", "uScroll", "uView", "uTime", "uBase", "uC1", "uC2", "uC3", "uDark", "uPtr", "uPtrOn", "uSlosh", "uMerge", "uN", "uRect", "uRad", "uRip"]
-        .forEach(k => { loc[k] = gl.getUniformLocation(prog, k); });
-      root.classList.remove("no-gl");
-      resize();
-    } catch (e) {
-      gl = null; root.classList.add("no-gl");
-      console.info("Mode kaca sederhana dipakai:", e.message);
+      this.loc = {}; UNIFORMS.forEach(k => { this.loc[k] = gl.getUniformLocation(prog, k); });
+      this.gl = gl; this.index = null; this.size();
+    }
+    size() {
+      if (!this.gl || !cssW) return;
+      const r = pixelRatio(), c = this.canvas;
+      c.width = Math.round(cssW * r); c.height = Math.round((tileH + 1) * r);
+      c.style.width = cssW + "px"; c.style.height = tileH + 1 + "px";
+      this.gl.viewport(0, 0, c.width, c.height);
+    }
+    move(index) {
+      if (this.index === index) return;
+      this.index = index; this.top = index * tileH;
+      this.canvas.style.visibility = "visible";
+      this.canvas.style.transform = "translate3d(0," + this.top + "px,0)";
     }
   }
-  if (canvas) {
-    canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); gl = null; root.classList.add("no-gl"); });
-    canvas.addEventListener("webglcontextrestored", initGL);
+  const tiles = first ? [new Tile(first)] : [];
+  function fail(why) { glass = false; root.classList.add("no-gl"); console.info("Mode kaca sederhana dipakai:", why); }
+  function ready() { glass = true; root.classList.remove("no-gl"); resize(); }
+  function initGL() {
+    try {
+      if (!first) throw new Error("kanvas tidak ada");
+      while (tiles.length < 3) { const c = document.createElement("canvas"); stage.appendChild(c); tiles.push(new Tile(c)); }
+      measure();
+      tiles.forEach(t => t.init());
+      ready();
+    } catch (e) { fail(e.message); }
   }
-
-  function pixelRatio() {
-    const cap = matchMedia("(min-width: 900px)").matches ? 1.5 : 1.6;
-    return Math.min(devicePixelRatio || 1, cap) * quality;
-  }
+  function pixelRatio() { return Math.min(devicePixelRatio || 1, 1.5) * quality; }
+  function measure() { cssW = root.clientWidth; viewH = probe.offsetHeight || innerHeight; tileH = Math.ceil(viewH * 1.02 / 2) * 2; }
   function resize() {
-    if (!gl) return;
-    viewH = probe.offsetHeight || innerHeight;
-    margin = Math.round(viewH * 0.2);
-    cssW = root.clientWidth; cssH = viewH + margin * 2;
-    const r = pixelRatio();
-    canvas.width = Math.round(cssW * r); canvas.height = Math.round(cssH * r);
-    canvas.style.width = cssW + "px"; canvas.style.height = cssH + "px";
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    top = -1e6; busy(400);
+    measure();
+    tiles.forEach(t => { t.size(); t.index = null; t.canvas.style.visibility = "hidden"; });
+    for (const p of panels.values()) p.radius = parseFloat(getComputedStyle(p.el).borderTopLeftRadius) || 28;
+    busy(600);
   }
   // Bilah alamat ponsel yang muncul-hilang juga memicu "resize"; kanvas hanya dibuat ulang kalau ukurannya memang berubah.
   addEventListener("resize", () => { if (root.clientWidth !== cssW || (probe.offsetHeight || innerHeight) !== viewH) resize(); });
+  new ResizeObserver(() => { docH = document.body.offsetHeight; busy(300); }).observe(document.body);
 
   const rects = new Float32Array(MAX_PANELS * 4), radii = new Float32Array(MAX_PANELS * 2), ripData = new Float32Array(MAX_RIPPLES * 4);
 
   function draw(time) {
     const sc = scrollY;
-    // Kanvas ikut bergulir bersama halaman, jadi tepi kaca selalu menempel pada isinya.
-    if (Math.abs(sc - margin - top) > margin * 0.5) {
-      top = Math.round(sc - margin);
-      canvas.style.transform = "translate3d(0," + top + "px,0)";
-    }
+    // Gambar sedikit melewati layar, lebih jauh ke arah gulir supaya selalu siap sebelum terlihat.
+    const near = viewH * 0.07, ahead = Math.min(viewH * 0.34, Math.abs(speed) * 7);
+    const from = sc - near - (speed < 0 ? ahead : 0), to = sc + viewH + near + (speed > 0 ? ahead : 0);
+    const center = Math.max(0, Math.floor((sc + viewH / 2) / tileH));
+    for (let i = center - 1; i <= center + 1; i++) if (i >= 0) tiles[i % 3].move(i);
+
     let n = 0;
-    for (const [el, spring] of panels) {
+    for (const p of panels.values()) {
       if (n >= MAX_PANELS) break;
-      const pr = spring.value;
-      if (pr < 0.02 || !el.isConnected || el.offsetParent === null) continue;
-      const b = el.getBoundingClientRect();
-      const y = b.top + sc;
-      if (y + b.height < top - 60 || y > top + cssH + 60) continue;
-      const m = Math.min(b.width, b.height) / 2, edge = Math.min(m, (pr - 1) * 26);
-      const hx = b.width / 2 + edge, hy = b.height / 2 + edge;
-      const o = n * 4;
-      rects[o] = b.left + b.width / 2; rects[o + 1] = y + b.height / 2; rects[o + 2] = hx; rects[o + 3] = hy;
-      radii[n * 2] = Math.min(spring.radius || 28, hx, hy); radii[n * 2 + 1] = Math.min(1, pr);
+      if (p.alpha.value < 0.01 || p.el.offsetParent === null) continue;
+      const b = p.el.getBoundingClientRect(), y = b.top + sc;
+      if (y + b.height < from - 80 || y > to + 80) continue;
+      rects[n * 4] = b.left + b.width / 2; rects[n * 4 + 1] = y + b.height / 2; rects[n * 4 + 2] = b.width / 2; rects[n * 4 + 3] = b.height / 2;
+      radii[n * 2] = Math.min(p.radius * p.s.value, b.width / 2, b.height / 2); radii[n * 2 + 1] = Math.min(1, p.alpha.value);
       n++;
     }
-    ripData.fill(0);
-    for (let i = ripples.length - 1; i >= 0; i--) if (time - ripples[i].t > 2.4) ripples.splice(i, 1);
-    ripples.slice(-MAX_RIPPLES).forEach((r, i) => ripData.set([r.x, r.y, time - r.t, r.a], i * 4));
+    for (let i = ripples.length - 1; i >= 0; i--) if (time - ripples[i].t > 2.2) ripples.splice(i, 1);
+    ripples.forEach((r, i) => ripData.set([r.x, r.y, time - r.t, r.a], i * 4));
 
-    gl.uniform2f(loc.uRes, canvas.width, canvas.height);
-    gl.uniform1f(loc.uScale, canvas.width / cssW);
-    gl.uniform2f(loc.uOrigin, 0, top);
-    gl.uniform1f(loc.uScroll, sc);
-    gl.uniform2f(loc.uView, cssW, viewH);
-    gl.uniform1f(loc.uTime, reduceQuery.matches ? 12 : time + 12);
-    gl.uniform3fv(loc.uBase, palette[0]); gl.uniform3fv(loc.uC1, palette[1]);
-    gl.uniform3fv(loc.uC2, palette[2]); gl.uniform3fv(loc.uC3, palette[3]);
-    gl.uniform1f(loc.uDark, darkQuery.matches ? 1 : 0);
-    gl.uniform2f(loc.uPtr, pointer.sx.value, pointer.sy.value + sc);
-    gl.uniform1f(loc.uPtrOn, pointer.on.value);
-    gl.uniform1f(loc.uSlosh, slosh.value);
-    gl.uniform1f(loc.uMerge, Math.max(0, merge.value));
-    gl.uniform1f(loc.uN, n);
-    gl.uniform4fv(loc.uRect, rects); gl.uniform2fv(loc.uRad, radii); gl.uniform4fv(loc.uRip, ripData);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    for (const t of tiles) {
+      if (t.index === null || t.top > to || t.top + tileH < from) continue;
+      const { gl, loc, canvas } = t, sy = canvas.height / (tileH + 1);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(edgeColor[0], edgeColor[1], edgeColor[2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      const a = Math.max(0, Math.floor((from - t.top) * sy)), z = Math.min(canvas.height, Math.ceil((to - t.top) * sy));
+      if (z <= a) continue;
+      gl.enable(gl.SCISSOR_TEST); gl.scissor(0, canvas.height - z, canvas.width, z - a);
+      gl.uniform2f(loc.uRes, canvas.width, canvas.height);
+      gl.uniform1f(loc.uScale, sy);
+      gl.uniform2f(loc.uOrigin, 0, t.top);
+      gl.uniform1f(loc.uScroll, glide);
+      gl.uniform2f(loc.uView, cssW, viewH);
+      gl.uniform1f(loc.uTime, reduceQuery.matches ? 12 : time + 12);
+      gl.uniform3fv(loc.uBase, palette[0]); gl.uniform3fv(loc.uC1, palette[1]);
+      gl.uniform3fv(loc.uC2, palette[2]); gl.uniform3fv(loc.uC3, palette[3]);
+      gl.uniform3fv(loc.uEdge, edgeColor); gl.uniform1f(loc.uDocH, docH);
+      gl.uniform1f(loc.uDark, darkQuery.matches ? 1 : 0);
+      gl.uniform2f(loc.uPtr, pointer.sx.value, pointer.sy.value + sc);
+      gl.uniform1f(loc.uPtrOn, pointer.on.value);
+      gl.uniform1f(loc.uSlosh, slosh.value);
+      gl.uniform1f(loc.uMerge, Math.max(0, merge.value));
+      gl.uniform1f(loc.uN, n); gl.uniform1f(loc.uRipN, ripples.length);
+      gl.uniform4fv(loc.uRect, rects); gl.uniform2fv(loc.uRad, radii); gl.uniform4fv(loc.uRip, ripData);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
   }
 
   // ---------- pengatur kualitas: turunkan resolusi kalau perangkat kewalahan ----------
@@ -330,23 +366,34 @@ void main(){
     const raw = (now - prev) / 1000; prev = now;
     const dt = Math.min(raw, 0.1);
     const sc = scrollY, delta = sc - lastScroll; lastScroll = sc;
-    if (delta) { busy(700); if (!reduceQuery.matches) slosh.set(Math.max(-60, Math.min(60, delta * 1.6))); }
-    else if (slosh.target) slosh.set(0);
+    if (delta) busy(1600);
+    // Kecepatan gulir dihaluskan dulu: angka mentah dari browser naik-turun dan membuat kaca bergetar.
+    speed += ((raw > 0 ? delta / raw / 60 : 0) - speed) * Math.min(1, dt * 11);
+    if (Math.abs(speed) < 0.02) speed = 0;
+    if (!reduceQuery.matches) slosh.set(Math.max(-44, Math.min(44, speed * 1.7)));
+    glide += (sc - glide) * (reduceQuery.matches ? 1 : 1 - Math.exp(-dt * 8));
+    if (Math.abs(sc - glide) < 0.1) glide = sc;
 
-    let moving = false;
-    [pointer.sx, pointer.sy, pointer.on, slosh, merge].forEach(s => { moving = s.step(dt) || moving; });
-    for (const s of panels.values()) moving = s.step(dt) || moving;
+    let moving = glide !== sc;
+    [pointer.sx, pointer.sy, pointer.on, slosh, merge].forEach(v => { moving = v.step(dt) || moving; });
+    for (const p of panels.values()) moving = stepPanel(p, dt) || moving;
     for (const fn of frameCallbacks) moving = fn(dt, now) || moving;
 
-    const target = MOODS[darkQuery.matches ? "dark" : "light"][mood];
+    const dark = darkQuery.matches, target = MOODS[dark ? "dark" : "light"][mood];
     const ease = reduceQuery.matches ? 1 : 1 - Math.exp(-dt * 2.6);
-    palette.forEach((c, i) => { const g = hex(target[i]); for (let j = 0; j < 3; j++) c[j] += (g[j] - c[j]) * ease; });
-    const shown = "rgb(" + palette[0].map(v => Math.round(v * 255)).join(",") + ")";
-    if (shown !== themeShown) { themeShown = shown; root.style.setProperty("--wall", shown); if (themeMeta) themeMeta.content = shown; moving = true; }
+    palette.forEach((c, i) => {
+      const g = hex(target[i]);
+      for (let j = 0; j < 3; j++) { const d = g[j] - c[j]; if (Math.abs(d) > 0.002) { c[j] += d * ease; moving = true; } else c[j] = g[j]; }
+    });
+    for (let j = 0; j < 3; j++) edgeColor[j] = palette[0][j] + (palette[1][j] - palette[0][j]) * (dark ? 0.35 : 0.45);
+    if (now - edgeAt > 90) {
+      const shown = "rgb(" + edgeColor.map(v => Math.round(v * 255)).join(",") + ")";
+      if (shown !== edgeShown) { edgeShown = shown; edgeAt = now; root.style.backgroundColor = shown; if (themeMeta) themeMeta.content = shown; }
+    }
 
-    if (!gl) return;
+    if (!glass) return;
     watchSpeed(raw);
-    // Saat diam, latar cukup digambar separuh kecepatan supaya hemat baterai.
+    // Saat benar-benar diam, latar cukup digambar separuh kecepatan supaya hemat baterai.
     skip = !skip;
     if (!moving && !ripples.length && now > busyUntil && (skip || reduceQuery.matches)) return;
     draw((now - start) / 1000);
@@ -383,19 +430,19 @@ void main(){
     },
     rippleAt(el, strength) { const b = el.getBoundingClientRect(); api.ripple(b.left + b.width / 2, b.top + b.height / 2, strength); },
     register(el, visible) {
-      const s = presenceOf(el);
-      s.radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 28;
-      s.jump(visible === false ? 0 : 1);
+      const p = panelOf(el);
+      p.radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 28;
+      p.alpha.jump(visible === false ? 0 : 1);
     },
-    show(el, visible) { presenceOf(el).set(visible ? 1 : 0); busy(1200); },
+    show(el, visible) { panelOf(el).alpha.set(visible ? 1 : 0); busy(1200); },
+    // Pindahkan panel: move = dengan pegas, put = langsung di tempat.
+    move(el, x, y, s) { const p = panelOf(el); p.x.set(x); p.y.set(y); p.s.set(s); busy(1600); },
+    put(el, x, y, s) { const p = panelOf(el); p.x.jump(x); p.y.jump(y); p.s.jump(s); stepPanel(p, 0.001); },
     // Panel menyatu seperti tetes air, lalu berpisah perlahan.
     fuse(amount) { if (reduceQuery.matches) return; merge.jump(amount || 90); merge.snap = false; merge.set(0); busy(1600); }
   };
   window.Liquid = api;
 
-  addEventListener("resize", () => {
-    for (const [el, s] of panels) s.radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 28;
-  });
   initGL();
   requestAnimationFrame(tick);
 })();

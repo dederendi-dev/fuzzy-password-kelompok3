@@ -264,24 +264,40 @@
   }
 
   // ---------- muncul dan hilangnya panel ----------
-  const hero = $("hero"), result = $("result"), stepsBox = $("steps"), steps = [...document.querySelectorAll(".step")];
-  L.register(document.querySelector(".input-card"), true);
-  L.register(result, false);
-  steps.forEach(s => { L.register(s, false); s.classList.add("pre"); });
+  const hero = $("hero"), inputCard = document.querySelector(".input-card"), result = $("result"), stepsBox = $("steps"), steps = [...document.querySelectorAll(".step")];
+  const wide = matchMedia("(min-width: 900px)");
   let open = false, closing = 0;
+  // Sebelum ada hasil, kartu input berada di tengah pada layar lebar.
+  const centered = () => wide.matches && !open ? (hero.clientWidth - inputCard.offsetWidth) / 2 : 0;
+  // Titik asal kartu skor: tersembunyi di balik kartu input, lalu memisah dari sana.
+  const origin = () => wide.matches ? [-0.62 * result.offsetWidth, 0, 0.72] : [0, -0.96 * result.offsetHeight, 0.7];
+
+  L.register(inputCard, false); L.register(result, false);
+  steps.forEach(s => { L.register(s, false); L.put(s, 0, 54, 0.955); s.classList.add("pre"); });
+  L.put(inputCard, centered(), 40, 0.8); L.move(inputCard, centered(), 0, 1); L.show(inputCard, true);
+  if (!L.reduced()) setTimeout(() => L.rippleAt(inputCard, 24), 420);
+  wide.addEventListener("change", () => L.put(inputCard, centered(), 0, 1));
+  addEventListener("resize", () => { if (!open) L.put(inputCard, centered(), 0, 1); });
 
   const seen = new IntersectionObserver(list => list.forEach(e => {
     if (!e.isIntersecting || !open) return;
-    e.target.classList.remove("pre"); L.show(e.target, true); seen.unobserve(e.target);
-  }), { rootMargin: "0px 0px -6% 0px" });
+    e.target.classList.remove("pre"); L.show(e.target, true); L.move(e.target, 0, 0, 1); seen.unobserve(e.target);
+    e.target.querySelectorAll("figure:not(.seen)").forEach(f => { drawn.unobserve(f); drawn.observe(f); });
+  }), { rootMargin: "0px 0px -2% 0px" });
+  // Kurva tiap grafik digambar ketika grafiknya sendiri masuk layar, bukan semuanya sekaligus.
+  const drawn = new IntersectionObserver(list => list.forEach(e => {
+    if (!e.isIntersecting || !open || e.target.closest(".pre")) return;
+    e.target.classList.add("seen"); drawn.unobserve(e.target);
+  }), { threshold: 0.35 });
 
   function openResult() {
     if (open) return;
     open = true; clearTimeout(closing);
     result.classList.add("pre"); result.hidden = false; stepsBox.hidden = false; dock.hidden = false; dock.classList.add("away");
-    L.register(result, true); steps.forEach(s => L.register(s, !s.classList.contains("pre")));
+    L.register(result, true); L.put(result, ...origin());
     void result.offsetWidth;
-    hero.classList.remove("solo"); result.classList.remove("pre");
+    result.classList.remove("pre");
+    L.move(inputCard, 0, 0, 1); L.move(result, 0, 0, 1);
     score.jump(16); L.fuse(120);
     activeDock = null; lastY = -1;
     steps.forEach(s => { if (s.classList.contains("pre")) seen.observe(s); });
@@ -289,8 +305,8 @@
   function closeResult() {
     if (!open) return;
     open = false;
-    hero.classList.add("solo"); result.classList.add("pre"); L.fuse(90);
-    steps.forEach(s => { seen.unobserve(s); s.classList.add("pre"); L.show(s, false); });
+    result.classList.add("pre"); L.move(result, ...origin()); L.move(inputCard, centered(), 0, 1); L.fuse(90);
+    steps.forEach(s => { seen.unobserve(s); s.classList.add("pre"); L.show(s, false); L.move(s, 0, 54, 0.955); });
     dock.classList.add("away");
     closing = setTimeout(() => { result.hidden = true; stepsBox.hidden = true; dock.hidden = true; }, L.reduced() ? 0 : 640);
   }
