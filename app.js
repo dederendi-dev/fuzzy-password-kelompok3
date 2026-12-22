@@ -273,6 +273,7 @@
   const origin = () => wide.matches ? [-0.62 * result.offsetWidth, 0, 0.72] : [0, -0.96 * result.offsetHeight, 0.7];
 
   L.register(inputCard, false); L.register(result, false);
+  L.tempo(inputCard, 190, 20.5); L.tempo(result, 190, 20.5);
   steps.forEach(s => { L.register(s, false); L.put(s, 0, 54, 0.955); s.classList.add("pre"); });
   L.put(inputCard, centered(), 40, 0.8); L.move(inputCard, centered(), 0, 1); L.show(inputCard, true);
   if (!L.reduced()) setTimeout(() => L.rippleAt(inputCard, 24), 420);

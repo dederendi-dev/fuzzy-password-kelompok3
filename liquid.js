@@ -434,6 +434,8 @@ void main(){
       p.radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 28;
       p.alpha.jump(visible === false ? 0 : 1);
     },
+    // Seberapa sigap sebuah panel bergerak
+    tempo(el, stiffness, damping) { const p = panelOf(el); [p.x, p.y, p.s].forEach(s => { s.k = stiffness; s.c = damping; }); },
     show(el, visible) { panelOf(el).alpha.set(visible ? 1 : 0); busy(1200); },
     // Pindahkan panel: move = dengan pegas, put = langsung di tempat.
     move(el, x, y, s) { const p = panelOf(el); p.x.set(x); p.y.set(y); p.s.set(s); busy(1600); },

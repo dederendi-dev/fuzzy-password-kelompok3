@@ -2,6 +2,8 @@
 
 @font-face { font-family: "Figtree"; src: url("fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Figtree"; src: url("fonts/figtree-italic.woff2") format("woff2"); font-weight: 300 900; font-style: italic; font-display: swap; }
+/* Titik password dengan ukuran tetap; bawaan iPhone terlalu besar dan terpotong */
+@font-face { font-family: "Titik Password"; src: url("fonts/titik.woff2") format("woff2"); font-display: block; unicode-range: U+2022, U+25CF, U+25E6; }
 
 :root {
   color-scheme: light dark;
@@ -79,7 +81,7 @@ h2 { margin: 0 0 8px; font-size: clamp(22px, 1.95vw, 28px); line-height: 1.2; fo
 
 /* ---------- panel kaca ---------- */
 .card { position: relative; border-radius: var(--r-card); padding: 30px 32px; }
-.card > * { transition: opacity .6s var(--glide) .1s; }
+.card > * { transition: opacity .42s var(--glide) .03s; }
 .card::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: inset 0 0 0 .5px var(--rim), inset 0 1px 0 -.25px var(--rim);
@@ -120,7 +122,8 @@ button { border: 0; background: none; }
   box-shadow: inset 0 2px 6px rgba(13, 20, 34, .10), inset 0 0 0 .5px var(--rim-low), 0 1px 0 var(--rim), 0 0 0 0 transparent;
   transition: box-shadow .45s var(--glide), background-color .3s; -webkit-appearance: none; appearance: none;
 }
-#pw::placeholder { color: var(--ink-2); opacity: .85; font-weight: 420; font-size: 18px; letter-spacing: -.008em; }
+#pw[type=password] { font-family: "Titik Password", var(--face); letter-spacing: 0; }
+#pw::placeholder { font-family: var(--face); color: var(--ink-2); opacity: .85; font-weight: 420; font-size: 18px; letter-spacing: -.008em; }
 #pw:focus { outline: none; box-shadow: inset 0 2px 6px rgba(13, 20, 34, .08), inset 0 0 0 1.5px var(--tone), 0 0 0 6px color-mix(in srgb, var(--tone) 20%, transparent); }
 .pill { position: absolute; top: 7px; right: 7px; height: 48px; padding: 0 18px; border-radius: 24px; font-size: 15px; font-weight: 550; }
 .samples { margin-top: 18px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 15px; color: var(--ink-2); }
@@ -129,7 +132,7 @@ button { border: 0; background: none; }
 #sampleList button.on { color: var(--tone); background-color: var(--fill-2); }
 
 /* ---------- skor ---------- */
-.result-card:not(.pre) > * { transition-delay: .3s; }
+.result-card:not(.pre) > * { transition: opacity .24s ease-out .04s; }
 .result-card { display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
 .score-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .score-head > div { min-width: 0; }
@@ -248,6 +251,7 @@ svg.chart .ztext { fill: var(--ink); font-size: 17px; font-weight: 630; paint-or
 /* ---------- laptop ---------- */
 @media (min-width: 900px) {
   .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .result-card:not(.pre) > * { transition-delay: .09s; }
 }
 
 /* ---------- ponsel dan tablet kecil ---------- */
