@@ -174,7 +174,8 @@
     try {
       const res = await fetch(`${CFG.SUPABASE_URL.replace(/\/$/, "")}/rest/v1/${CFG.TABLE}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", apikey: CFG.SUPABASE_ANON_KEY, Authorization: `Bearer ${CFG.SUPABASE_ANON_KEY}`, Prefer: "return=minimal" },
+        headers: Object.assign({ "Content-Type": "application/json", apikey: CFG.SUPABASE_ANON_KEY, Prefer: "return=minimal" },
+          CFG.SUPABASE_ANON_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${CFG.SUPABASE_ANON_KEY}` } : {}),
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error(res.status + " " + (await res.text()).slice(0, 200));

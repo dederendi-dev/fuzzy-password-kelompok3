@@ -19,9 +19,12 @@ create table if not exists public.penilaian_password (
 -- Tidak ada kebijakan SELECT/UPDATE/DELETE untuk anon, jadi data hanya bisa dilihat dari dashboard Supabase.
 alter table public.penilaian_password enable row level security;
 
-drop policy if exists "anon boleh menambah penilaian" on public.penilaian_password;
 create policy "anon boleh menambah penilaian"
   on public.penilaian_password
   for insert
   to anon
   with check (true);
+
+-- Hanya izin INSERT untuk pengunjung; tidak ada izin baca/ubah/hapus.
+revoke all on public.penilaian_password from anon, authenticated;
+grant insert on public.penilaian_password to anon;
