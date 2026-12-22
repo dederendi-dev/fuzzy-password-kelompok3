@@ -1,16 +1,20 @@
 (function () {
   "use strict";
   const F = window.FuzzyPassword;
+  const L = window.Liquid;
   const CFG = window.APP_CONFIG || {};
   const $ = id => document.getElementById(id);
+  const root = document.documentElement;
 
   const SAMPLES = ["123456", "amin123", "AminKKN2026!", "B3rjalan_Pagi#72", "qwerty123", "R4nd0m!K0d3_83x"];
-  const SET_COLORS = ["#3446c4", "#9b4dca", "#0f9b8e"];
-  const OUT_COLORS = { lemah: "#d64545", sedang: "#d99a00", kuat: "#1f9d55" };
+  const SET_COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
+  const OUT_COLORS = { lemah: "var(--lemah)", sedang: "var(--sedang)", kuat: "var(--kuat)" };
   const LABEL = { pendek: "Pendek", sedang: "Sedang", panjang: "Panjang", rendah: "Rendah", tinggi: "Tinggi", lemah: "Lemah", kuat: "Kuat" };
 
-  const nf = (v, d) => Number(v).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const formats = {};
+  const nf = (v, d) => (formats[d] = formats[d] || new Intl.NumberFormat("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d })).format(Number(v));
   const cap = s => LABEL[s] || s;
+  const lerp = (a, b, t) => a + (b - a) * t;
 
   let current = null;     // hasil evaluasi terakhir (tanpa password)
   let chosen = null;      // kategori pilihan pengguna
@@ -19,7 +23,9 @@
   // ---------- grafik SVG ----------
   function svgEl(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "stroke" || k === "fill") el.style[k] = v; else el.setAttribute(k, v);
+    }
     if (text !== undefined) el.textContent = text;
     return el;
   }
@@ -28,13 +34,11 @@
     const [d0, d1] = dom;
     const sx = x => P.l + (x - d0) / (d1 - d0) * (W - P.l - P.r);
     const sy = y => H - P.b - y * (H - P.t - P.b);
-    svg.appendChild(svgEl("line", { x1: P.l, y1: sy(0), x2: W - P.r, y2: sy(0), stroke: "currentColor", "stroke-opacity": .35 }));
-    svg.appendChild(svgEl("line", { x1: P.l, y1: sy(0), x2: P.l, y2: sy(1), stroke: "currentColor", "stroke-opacity": .35 }));
     [0, 0.5, 1].forEach(t => {
-      svg.appendChild(svgEl("text", { x: P.l - 6, y: sy(t) + 4, "text-anchor": "end", "font-size": 10, fill: "currentColor", "fill-opacity": .6 }, nf(t, t % 1 ? 1 : 0)));
-      if (t > 0) svg.appendChild(svgEl("line", { x1: P.l, y1: sy(t), x2: W - P.r, y2: sy(t), stroke: "currentColor", "stroke-opacity": .08 }));
+      svg.appendChild(svgEl("line", { x1: P.l, y1: sy(t), x2: W - P.r, y2: sy(t), class: t ? "grid" : "axis" }));
+      svg.appendChild(svgEl("text", { x: P.l - 7, y: sy(t) + 4, "text-anchor": "end" }, nf(t, t % 1 ? 1 : 0)));
     });
-    ticks.forEach(t => svg.appendChild(svgEl("text", { x: sx(t), y: H - P.b + 14, "text-anchor": "middle", "font-size": 10, fill: "currentColor", "fill-opacity": .6 }, nf(t, t % 1 ? 1 : 0))));
+    ticks.forEach(t => svg.appendChild(svgEl("text", { x: sx(t), y: H - P.b + 18, "text-anchor": "middle" }, nf(t, t % 1 ? 1 : 0))));
     return { sx, sy };
   }
 
@@ -45,57 +49,175 @@
     [...brk].sort((a, b) => a - b).forEach(x => pts.push(`${sx(x).toFixed(1)},${sy(F.mf(set, x)).toFixed(1)}`));
     return pts.join(" ");
   }
+  const peakOf = set => set.type === "tri" ? set.p[1] : (set.p[1] + set.p[2]) / 2;
 
-  function drawMF(container, varName, value, ticks) {
-    const W = 320, H = 170, P = { l: 30, r: 10, t: 12, b: 26 };
-    const def = F.PARAMS[varName];
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Grafik fungsi keanggotaan " + varName });
-    const { sx, sy } = makeAxes(svg, W, H, P, def.domain, ticks);
-    Object.entries(def.sets).forEach(([name, set], i) => {
-      svg.appendChild(svgEl("polyline", { points: curvePoints(set, def.domain, sx, sy, 200), fill: "none", stroke: SET_COLORS[i], "stroke-width": 2 }));
-    });
-    const v = Math.min(Math.max(value, def.domain[0]), def.domain[1]);
-    svg.appendChild(svgEl("line", { x1: sx(v), y1: sy(0), x2: sx(v), y2: sy(1.02), stroke: "currentColor", "stroke-width": 1.5, "stroke-dasharray": "4 3" }));
-    Object.entries(def.sets).forEach(([name, set], i) => {
-      const mu = F.mf(set, v);
-      if (mu > 0) svg.appendChild(svgEl("circle", { cx: sx(v), cy: sy(mu), r: 4, fill: SET_COLORS[i], stroke: "#fff", "stroke-width": 1.5 }));
-    });
-    container.replaceChildren(svg);
+  // Grafik keanggotaan: penanda meluncur ke nilai baru, angka akhirnya tetap angka asli dari mesin fuzzy.
+  class MemberChart {
+    constructor(box, list, varName, ticks) {
+      Object.assign(this, { box, list, varName, ticks, def: F.PARAMS[varName], names: Object.keys(F.PARAMS[varName].sets) });
+      this.x = new L.Spring(this.def.domain[0], 120, 19);
+      this.list.replaceChildren(...this.names.map((k, i) => {
+        const row = document.createElement("div");
+        row.innerHTML = `<span class="n" style="color:${SET_COLORS[i]}">μ${cap(k)}</span><span class="val"></span>`;
+        return row;
+      }));
+      this.width = 0;
+      new ResizeObserver(() => this.build()).observe(box);
+    }
+    build() {
+      const W = Math.round(this.box.clientWidth);
+      if (!W || W === this.width) return;
+      this.width = W;
+      const H = 206, P = { l: 30, r: 10, t: 30, b: 28 }, dom = this.def.domain;
+      const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Grafik fungsi keanggotaan " + this.varName });
+      const { sx, sy } = makeAxes(svg, W, H, P, dom, this.ticks);
+      this.sx = sx; this.sy = sy;
+      let edge = P.l - 12;
+      Object.entries(this.def.sets).forEach(([name, set], i) => {
+        svg.appendChild(svgEl("polyline", { points: curvePoints(set, dom, sx, sy, 200), class: "curve draw", pathLength: 1, "stroke-dasharray": 1, stroke: SET_COLORS[i] }));
+        const half = cap(name).length * 3.8;
+        const x = Math.min(W - P.r - half, Math.max(edge + half, sx(peakOf(set))));
+        edge = x + half + 9;
+        svg.appendChild(svgEl("text", { x, y: 15, "text-anchor": "middle", class: "name", fill: SET_COLORS[i] }, cap(name)));
+      });
+      this.probe = svg.appendChild(svgEl("line", { y1: sy(0), y2: sy(1.04), class: "probe" }));
+      this.dots = this.names.map((n, i) => svg.appendChild(svgEl("circle", { r: 6, class: "dot", fill: SET_COLORS[i] })));
+      this.box.replaceChildren(svg);
+      this.paint();
+    }
+    set(value, mu) {
+      this.mu = mu;
+      this.x.set(Math.min(Math.max(value, this.def.domain[0]), this.def.domain[1]));
+    }
+    paint() {
+      const v = this.x.value, settled = this.x.resting;
+      const now = this.names.map(n => settled && this.mu ? this.mu[n] : F.mf(this.def.sets[n], v));
+      this.names.forEach((n, i) => {
+        const row = this.list.children[i], text = nf(now[i], 4), val = row.lastElementChild;
+        if (val.textContent !== text) val.textContent = text;
+        row.classList.toggle("on", now[i] > 0);
+      });
+      if (!this.probe) return;
+      const x = this.sx(v);
+      this.probe.setAttribute("x1", x); this.probe.setAttribute("x2", x);
+      this.dots.forEach((d, i) => {
+        d.setAttribute("cx", x); d.setAttribute("cy", this.sy(now[i]));
+        d.style.opacity = now[i] > 0 ? 1 : 0;
+      });
+    }
+    frame(dt) { if (!this.x.step(dt)) return false; this.paint(); return true; }
   }
 
-  function drawOutput(container, r) {
-    const W = 760, H = 230, P = { l: 34, r: 14, t: 14, b: 28 };
-    const def = F.PARAMS.kekuatan;
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Grafik komposisi aturan dan centroid" });
-    const { sx, sy } = makeAxes(svg, W, H, P, def.domain, [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
-    Object.entries(def.sets).forEach(([name, set]) => {
-      svg.appendChild(svgEl("polyline", { points: curvePoints(set, def.domain, sx, sy, 200), fill: "none", stroke: OUT_COLORS[name], "stroke-width": 1.5, "stroke-opacity": .55, "stroke-dasharray": "5 4" }));
-      const mid = set.type === "tri" ? set.p[1] : (set.p[1] + set.p[2]) / 2;
-      svg.appendChild(svgEl("text", { x: sx(mid), y: sy(1) - 2, "text-anchor": "middle", "font-size": 11, fill: OUT_COLORS[name], "font-weight": 700 }, cap(name)));
-    });
-    // daerah hasil komposisi MAX
-    const xs = r.outputX, ys = r.outputAgregasi;
-    let d = `M ${sx(xs[0])} ${sy(0)}`;
-    for (let i = 0; i < xs.length; i += 2) d += ` L ${sx(xs[i]).toFixed(1)} ${sy(ys[i]).toFixed(1)}`;
-    d += ` L ${sx(xs[xs.length - 1])} ${sy(ys[ys.length - 1])} L ${sx(xs[xs.length - 1])} ${sy(0)} Z`;
-    svg.appendChild(svgEl("path", { d, fill: "#3446c4", "fill-opacity": .28, stroke: "#3446c4", "stroke-width": 2 }));
-    // centroid
-    const z = r.skorMentah;
-    svg.appendChild(svgEl("line", { x1: sx(z), y1: sy(0), x2: sx(z), y2: sy(1), stroke: "currentColor", "stroke-width": 2 }));
-    const right = z <= 70;
-    svg.appendChild(svgEl("text", { x: sx(z) + (right ? 8 : -8), y: sy(0.92), "text-anchor": right ? "start" : "end", "font-size": 13, "font-weight": 700, fill: "currentColor" }, `z* = ${nf(r.skor, 2)}`));
-    container.replaceChildren(svg);
+  class OutputChart {
+    constructor(box) {
+      this.box = box; this.width = 0; this.t = new L.Spring(1, 110, 21); this.z = new L.Spring(50, 90, 14);
+      new ResizeObserver(() => this.build()).observe(box);
+    }
+    build() {
+      const W = Math.round(this.box.clientWidth);
+      if (!W || W === this.width) return;
+      this.width = W;
+      const small = W < 560, H = small ? 250 : 320, P = { l: 32, r: small ? 12 : 18, t: 34, b: 30 }, def = F.PARAMS.kekuatan;
+      const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Grafik komposisi aturan dan centroid" });
+      const { sx, sy } = makeAxes(svg, W, H, P, def.domain, small ? [0, 20, 40, 60, 80, 100] : [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+      this.sx = sx; this.sy = sy;
+      Object.entries(def.sets).forEach(([name, set]) => {
+        svg.appendChild(svgEl("polyline", { points: curvePoints(set, def.domain, sx, sy, 200), class: "ghost", stroke: OUT_COLORS[name] }));
+        svg.appendChild(svgEl("text", { x: sx(peakOf(set)), y: 17, "text-anchor": "middle", class: "name", fill: OUT_COLORS[name] }, cap(name)));
+      });
+      this.area = svg.appendChild(svgEl("path", { class: "area" }));
+      this.line = svg.appendChild(svgEl("line", { y1: sy(0), y2: sy(1), class: "center" }));
+      this.text = svg.appendChild(svgEl("text", { class: "ztext", y: sy(0.86) }));
+      this.box.replaceChildren(svg);
+      this.paint();
+    }
+    set(r) {
+      const shown = this.next ? this.next.map((v, i) => lerp(this.prev[i], v, Math.min(1, Math.max(0, this.t.value)))) : r.outputAgregasi.map(() => 0);
+      this.r = r; this.prev = shown; this.next = r.outputAgregasi;
+      this.t.jump(0); this.t.snap = false; this.t.set(1); this.z.set(r.skorMentah);
+    }
+    paint() {
+      if (!this.area || !this.next) return;
+      const { sx, sy, r } = this, xs = r.outputX, t = Math.min(1, Math.max(0, this.t.value)), step = this.t.resting ? 2 : 5;
+      let d = `M ${sx(xs[0])} ${sy(0)}`;
+      for (let i = 0; i < xs.length; i += step) d += ` L ${sx(xs[i]).toFixed(1)} ${sy(lerp(this.prev[i], this.next[i], t)).toFixed(1)}`;
+      const last = xs.length - 1;
+      d += ` L ${sx(xs[last])} ${sy(lerp(this.prev[last], this.next[last], t)).toFixed(1)} L ${sx(xs[last])} ${sy(0)} Z`;
+      this.area.setAttribute("d", d);
+      const z = this.z.value, x = sx(z), right = z <= 62;
+      this.line.setAttribute("x1", x); this.line.setAttribute("x2", x);
+      this.text.setAttribute("x", x + (right ? 10 : -10)); this.text.setAttribute("text-anchor", right ? "start" : "end");
+      this.text.textContent = `z* = ${nf(this.z.resting ? r.skor : z, 2)}`;
+    }
+    frame(dt) { const a = this.t.step(dt), b = this.z.step(dt); if (a || b) this.paint(); return a || b; }
   }
+
+  const charts = {
+    panjang: new MemberChart($("chartPanjang"), $("muPanjang"), "panjang", [0, 8, 16, 32, 48, 64]),
+    variasi: new MemberChart($("chartVariasi"), $("muVariasi"), "variasi", [0, 1, 2, 3, 4]),
+    kemiripan: new MemberChart($("chartKemiripan"), $("muKemiripan"), "kemiripan", [0, 25, 50, 75, 100])
+  };
+  $("chartOutput").classList.add("plot");
+  const outBox = document.createElement("div");
+  $("chartOutput").appendChild(outBox);
+  const output = new OutputChart(outBox);
+
+  // ---------- skor dan tetes kaca di meter ----------
+  const score = new L.Spring(0, 78, 13), scoreNum = new L.Spring(0, 90, 19), squash = new L.Spring(0, 210, 13);
+  const track = $("meterTrack"), lens = $("meterPin"), lensView = $("lensView");
+  lensView.appendChild(track.cloneNode(true)).removeAttribute("id");
+  let trackW = 0, exactScore = 0;
+  new ResizeObserver(() => { trackW = track.clientWidth; lensView.style.width = trackW + "px"; lensView.style.height = track.clientHeight + "px"; paintLens(); }).observe(track);
+
+  function paintLens() {
+    if (!trackW) return;
+    const x = trackW * score.value / 100, zoom = 1.7, w = 70, h = 50, th = 26;
+    const s = Math.max(-0.2, Math.min(0.34, squash.value));
+    lens.style.transform = `translate3d(${x}px,0,0) scale(${1 + s},${1 - s * 0.72})`;
+    lensView.style.transform = `translate(${w / 2 - x * zoom}px,${h / 2 - th / 2 * zoom}px) scale(${zoom})`;
+  }
+
+  // ---------- tetes pada pilihan dan dok ----------
+  class Droplet {
+    constructor(host) {
+      this.host = host; this.el = host.querySelector(".drop"); this.shown = false;
+      this.x = new L.Spring(0, 260, 24); this.w = new L.Spring(0, 260, 26); this.s = new L.Spring(0, 240, 14);
+    }
+    moveTo(btn, instant) {
+      this.btn = btn;
+      const m = instant || !this.shown ? "jump" : "set";
+      this.x[m](btn.offsetLeft); this.w[m](btn.offsetWidth);
+      this.el.style.top = btn.offsetTop + "px"; this.el.style.height = btn.offsetHeight + "px";
+      this.shown = true;
+    }
+    frame(dt) {
+      const a = this.x.step(dt), b = this.w.step(dt);
+      this.s.set(Math.min(0.3, Math.abs(this.x.velocity) / 2600));
+      const c = this.s.step(dt);
+      if (a || b || c) {
+        this.el.style.width = this.w.value + "px";
+        this.el.style.transform = `translate3d(${this.x.value}px,0,0) scale(${1 + this.s.value},${1 - this.s.value * 0.6})`;
+      }
+      return a || b || c;
+    }
+  }
+  const pickDrop = new Droplet($("choice")), dock = $("dock"), dockDrop = new Droplet(dock);
+
+  L.onFrame(dt => {
+    let moving = false;
+    if (scoreNum.step(dt)) { $("scoreVal").textContent = nf(scoreNum.resting ? exactScore : scoreNum.value, 2); moving = true; }
+    const a = score.step(dt);
+    squash.set(Math.min(0.3, Math.abs(score.velocity) / 420));
+    const b = squash.step(dt);
+    if (a || b) { paintLens(); moving = true; }
+    for (const c of Object.values(charts)) moving = c.frame(dt) || moving;
+    moving = output.frame(dt) || moving;
+    moving = pickDrop.frame(dt) || moving;
+    if (!dock.hidden) { followScroll(); moving = dockDrop.frame(dt) || moving; }
+    return moving;
+  });
 
   // ---------- tampilan ----------
-  function muList(el, mu) {
-    el.replaceChildren(...Object.entries(mu).map(([k, v], i) => {
-      const row = document.createElement("div");
-      row.innerHTML = `<span style="color:${SET_COLORS[i]}">μ${cap(k)}</span>${v > 0 ? "<b>" : "<span>"}${nf(v, 4)}${v > 0 ? "</b>" : "</span>"}`;
-      return row;
-    }));
-  }
-
   function closestCommon(pw) {
     const c = pw.toLowerCase();
     let best = { name: "-", score: -1 };
@@ -103,43 +225,99 @@
     return best.name;
   }
 
+  const TYPE_NAMES = ["huruf kecil", "huruf besar", "angka", "simbol"];
+  $("features").innerHTML = `
+      <div class="feat"><p class="k">Panjang password</p><p class="v" data-f="len"></p><p class="d">karakter (semesta 0–64)</p></div>
+      <div class="feat wide"><p class="k">Variasi jenis karakter</p><p class="v"><span data-f="var"></span> <small>dari 4</small></p>
+        <div class="chips">${TYPE_NAMES.map(n => `<span class="chip">${n}</span>`).join("")}</div></div>
+      <div class="feat"><p class="k">Kemiripan dengan password umum</p><p class="v" data-f="sim"></p><p class="d">paling mirip: <code data-f="near"></code></p></div>`;
+  const feat = k => $("features").querySelector(`[data-f="${k}"]`);
+  const chips = [...$("features").querySelectorAll(".chip")];
+
   function renderFeatures(pw, r) {
     const chars = Array.from(pw);
     const types = [
-      ["huruf kecil", chars.some(c => /\p{Ll}/u.test(c))],
-      ["huruf besar", chars.some(c => /\p{Lu}/u.test(c))],
-      ["angka", chars.some(c => /\p{Nd}/u.test(c))],
-      ["simbol", chars.some(c => !/[\p{L}\p{N}]/u.test(c))]
+      chars.some(c => /\p{Ll}/u.test(c)), chars.some(c => /\p{Lu}/u.test(c)),
+      chars.some(c => /\p{Nd}/u.test(c)), chars.some(c => !/[\p{L}\p{N}]/u.test(c))
     ];
-    $("features").innerHTML = `
-      <div class="feat"><p class="k">Panjang password</p><p class="v">${r.panjang}</p><p class="d">karakter (semesta 0–64)</p></div>
-      <div class="feat"><p class="k">Variasi jenis karakter</p><p class="v">${r.jumlahJenisKarakter} <small>dari 4</small></p>
-        <div class="chips">${types.map(([n, on]) => `<span class="chip${on ? " on" : ""}">${n}</span>`).join("")}</div></div>
-      <div class="feat"><p class="k">Kemiripan dengan password umum</p><p class="v">${nf(r.kemiripan, 2)}%</p><p class="d">paling mirip: <code>${closestCommon(pw)}</code></p></div>`;
+    feat("len").textContent = r.panjang;
+    feat("var").textContent = r.jumlahJenisKarakter;
+    feat("sim").textContent = nf(r.kemiripan, 2) + "%";
+    feat("near").textContent = closestCommon(pw);
+    chips.forEach((c, i) => {
+      if (types[i] && !c.classList.contains("on")) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
+      c.classList.toggle("on", types[i]);
+    });
   }
 
+  const heads = [...$("firedTable").querySelectorAll("th")].map(t => t.textContent);
+  $("allRules").querySelector("tbody").innerHTML = F.allRules().map(x => `<tr data-no="${x.no}"><td>R${x.no}</td><td>${cap(x.panjang)}</td><td>${cap(x.variasi)}</td><td>${cap(x.kemiripan)}</td><td class="out-${x.output}">${cap(x.output)}</td></tr>`).join("");
+
   function renderRules(r) {
-    const tb = $("firedTable").querySelector("tbody");
-    tb.innerHTML = r.aturanAktif.map(a => `<tr><td>R${a.no}</td><td>${cap(a.panjang)}</td><td>${cap(a.variasi)}</td><td>${cap(a.kemiripan)}</td>
-      <td class="out-${a.output}">${cap(a.output)}</td><td>min(${nf(r.derajatPanjang[a.panjang], 4)}; ${nf(r.derajatVariasi[a.variasi], 4)}; ${nf(r.derajatKemiripan[a.kemiripan], 4)}) = <b>${nf(a.alpha, 4)}</b></td></tr>`).join("");
-    const active = new Set(r.aturanAktif.map(a => a.no));
-    $("allRules").querySelector("tbody").innerHTML = F.allRules().map(x => `<tr class="${active.has(x.no) ? "active" : ""}"><td>R${x.no}</td><td>${cap(x.panjang)}</td><td>${cap(x.variasi)}</td><td>${cap(x.kemiripan)}</td><td class="out-${x.output}">${cap(x.output)}</td></tr>`).join("");
+    $("firedTable").querySelector("tbody").innerHTML = r.aturanAktif.map(a => {
+      const cells = [`R${a.no}`, cap(a.panjang), cap(a.variasi), cap(a.kemiripan), cap(a.output),
+        `min(${nf(r.derajatPanjang[a.panjang], 4)}; ${nf(r.derajatVariasi[a.variasi], 4)}; ${nf(r.derajatKemiripan[a.kemiripan], 4)}) = <b>${nf(a.alpha, 4)}</b>`];
+      return `<tr>${cells.map((c, i) => `<td data-label="${heads[i]}"${i === 4 ? ` class="out-${a.output}"` : ""}>${c}</td>`).join("")}</tr>`;
+    }).join("");
+    const active = new Set(r.aturanAktif.map(a => String(a.no)));
+    $("allRules").querySelectorAll("tbody tr").forEach(tr => tr.classList.toggle("active", active.has(tr.dataset.no)));
+  }
+
+  // ---------- muncul dan hilangnya panel ----------
+  const hero = $("hero"), result = $("result"), stepsBox = $("steps"), steps = [...document.querySelectorAll(".step")];
+  L.register(document.querySelector(".input-card"), true);
+  L.register(result, false);
+  steps.forEach(s => { L.register(s, false); s.classList.add("pre"); });
+  let open = false, closing = 0;
+
+  const seen = new IntersectionObserver(list => list.forEach(e => {
+    if (!e.isIntersecting || !open) return;
+    e.target.classList.remove("pre"); L.show(e.target, true); seen.unobserve(e.target);
+  }), { rootMargin: "0px 0px -6% 0px" });
+
+  function openResult() {
+    if (open) return;
+    open = true; clearTimeout(closing);
+    result.classList.add("pre"); result.hidden = false; stepsBox.hidden = false; dock.hidden = false; dock.classList.add("away");
+    L.register(result, true); steps.forEach(s => L.register(s, !s.classList.contains("pre")));
+    void result.offsetWidth;
+    hero.classList.remove("solo"); result.classList.remove("pre");
+    score.jump(16); L.fuse(120);
+    activeDock = null; lastY = -1;
+    steps.forEach(s => { if (s.classList.contains("pre")) seen.observe(s); });
+  }
+  function closeResult() {
+    if (!open) return;
+    open = false;
+    hero.classList.add("solo"); result.classList.add("pre"); L.fuse(90);
+    steps.forEach(s => { seen.unobserve(s); s.classList.add("pre"); L.show(s, false); });
+    dock.classList.add("away");
+    closing = setTimeout(() => { result.hidden = true; stepsBox.hidden = true; dock.hidden = true; }, L.reduced() ? 0 : 640);
+  }
+
+  function setMood(name) {
+    if (name) root.dataset.mood = name; else delete root.dataset.mood;
+    L.setMood(name || "neutral");
   }
 
   function update() {
     const pw = $("pw").value;
-    if (!pw) { $("result").hidden = true; $("steps").hidden = true; current = null; return; }
+    document.querySelectorAll("#sampleList button").forEach(b => b.classList.toggle("on", b.textContent === pw));
+    if (!pw) { current = null; closeResult(); setMood(null); return; }
     const r = F.evaluatePassword(pw);
-    $("result").hidden = false; $("steps").hidden = false;
-    $("scoreVal").textContent = nf(r.skor, 2);
-    const badge = $("catBadge"); badge.textContent = r.kategori; badge.className = "badge " + r.kategori;
-    $("meterPin").style.left = Math.min(100, Math.max(0, r.skor)) + "%";
+    openResult();
+    exactScore = r.skor; scoreNum.set(r.skor); score.set(r.skor);
+    const badge = $("catBadge");
+    if (badge.textContent !== r.kategori) {
+      badge.textContent = r.kategori; badge.classList.remove("swap"); void badge.offsetWidth; badge.classList.add("swap");
+    }
+    setMood(r.kategori);
     renderFeatures(pw, r);
-    drawMF($("chartPanjang"), "panjang", r.panjang, [0, 8, 16, 32, 48, 64]); muList($("muPanjang"), r.derajatPanjang);
-    drawMF($("chartVariasi"), "variasi", r.jumlahJenisKarakter, [0, 1, 2, 3, 4]); muList($("muVariasi"), r.derajatVariasi);
-    drawMF($("chartKemiripan"), "kemiripan", r.kemiripan, [0, 25, 50, 75, 100]); muList($("muKemiripan"), r.derajatKemiripan);
+    charts.panjang.set(r.panjang, r.derajatPanjang);
+    charts.variasi.set(r.jumlahJenisKarakter, r.derajatVariasi);
+    charts.kemiripan.set(r.kemiripan, r.derajatKemiripan);
     renderRules(r);
-    drawOutput($("chartOutput"), r);
+    output.set(r);
     $("centroidText").innerHTML = `Centroid z* = <b>${nf(r.skor, 2)}</b>, sehingga kategori kekuatan password adalah <b>${r.kategori}</b> (Lemah &lt; 40, Sedang 40 sampai &lt; 70, Kuat ≥ 70).`;
     current = {
       panjang: r.panjang, jumlah_jenis_karakter: r.jumlahJenisKarakter, kemiripan: r.kemiripan,
@@ -154,21 +332,27 @@
     const h = location.hostname;
     return (!h || h === "localhost" || h === "127.0.0.1" || h.endsWith(".local")) ? "lokal" : "online";
   }
+  const picks = [...document.querySelectorAll("#choice button")];
   function resetChoice() {
     chosen = null; sentFor = null;
-    document.querySelectorAll("#choice button").forEach(b => b.classList.remove("sel"));
+    picks.forEach(b => { b.classList.remove("sel"); b.setAttribute("aria-pressed", "false"); });
+    $("choice").classList.remove("has"); pickDrop.shown = false;
     $("sendBtn").disabled = true;
     $("sendStatus").textContent = dbReady()
       ? "Yang disimpan hanya angka fitur, skor, kategori sistem, dan pilihanmu. Password tidak ikut disimpan."
       : "Database belum terhubung, jadi penilaian belum bisa dikirim. Perhitungan fuzzy tetap berjalan normal.";
   }
-  document.querySelectorAll("#choice button").forEach(b => b.addEventListener("click", () => {
+  picks.forEach(b => b.addEventListener("click", () => {
     chosen = b.dataset.cat;
-    document.querySelectorAll("#choice button").forEach(x => x.classList.toggle("sel", x === b));
+    picks.forEach(x => { x.classList.toggle("sel", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    $("choice").style.setProperty("--pick", `var(--f-${chosen.toLowerCase()})`);
+    $("choice").style.setProperty("--on-pick", `var(--o-${chosen.toLowerCase()})`);
+    pickDrop.moveTo(b); $("choice").classList.add("has");
     $("sendBtn").disabled = !dbReady() || !current || sentFor === current;
   }));
   $("sendBtn").addEventListener("click", async () => {
     if (!current || !chosen || !dbReady()) return;
+    const sending = current;
     const payload = Object.assign({}, current, { kategori_pengguna: chosen, sesuai: chosen === current.kategori_sistem, sumber: sourceLabel() });
     $("sendBtn").disabled = true; $("sendStatus").textContent = "Mengirim...";
     try {
@@ -179,25 +363,108 @@
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error(res.status + " " + (await res.text()).slice(0, 200));
+      if (current !== sending) return;
       sentFor = current;
       $("sendStatus").textContent = "Terima kasih, penilaianmu sudah tersimpan.";
+      const btn = $("sendBtn"); btn.classList.remove("done"); void btn.offsetWidth; btn.classList.add("done");
+      L.rippleAt(btn, 34);
     } catch (e) {
+      if (current !== sending) return;
       $("sendBtn").disabled = false;
       $("sendStatus").textContent = "Gagal mengirim (" + e.message + "). Coba lagi.";
     }
   });
 
   // ---------- input ----------
-  $("pw").addEventListener("input", update);
+  const field = $("pw");
+  let typing = 0;
+  function rippleFromCaret() {
+    const b = field.getBoundingClientRect();
+    L.ripple(b.left + Math.min(b.width - 150, 24 + field.value.length * 11.5), b.top + b.height / 2, 11);
+  }
+  field.addEventListener("input", () => { clearInterval(typing); update(); rippleFromCaret(); });
   $("toggle").addEventListener("click", () => {
-    const show = $("pw").type === "password";
-    $("pw").type = show ? "text" : "password";
+    const show = field.type === "password";
+    field.type = show ? "text" : "password";
     $("toggle").textContent = show ? "Sembunyikan" : "Tampilkan";
+    $("toggle").setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
   });
+  // Contoh uji diketikkan huruf demi huruf supaya perubahan skornya terlihat.
+  function typeSample(text) {
+    clearInterval(typing);
+    if (L.reduced()) { field.value = text; update(); bringScoreIntoView(); return; }
+    const chars = Array.from(text); let i = 0;
+    typing = setInterval(() => {
+      field.value = chars.slice(0, ++i).join(""); update(); rippleFromCaret();
+      if (i === 1) setTimeout(bringScoreIntoView, 120);
+      if (i >= chars.length) clearInterval(typing);
+    }, 34);
+  }
   $("sampleList").replaceChildren(...SAMPLES.map(s => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = s;
-    b.addEventListener("click", () => { $("pw").value = s; update(); });
+    const b = document.createElement("button"); b.type = "button"; b.textContent = s; b.dataset.shine = "";
+    b.addEventListener("click", () => typeSample(s));
     return b;
   }));
+
+  // ---------- daftar 27 aturan: buka-tutup mulus ----------
+  const details = document.querySelector("details"), summary = details.querySelector("summary");
+  const fold = document.createElement("div"); fold.className = "fold";
+  summary.after(fold); fold.append(details.querySelector(".table-scroll"));
+  let folding = null;
+  summary.addEventListener("click", e => {
+    e.preventDefault();
+    const willOpen = !details.classList.contains("open");
+    const from = details.open ? fold.offsetHeight : 0;
+    if (folding) folding.cancel();
+    details.open = true; details.classList.toggle("open", willOpen);
+    const to = willOpen ? fold.scrollHeight : 0;
+    folding = fold.animate([{ height: from + "px", opacity: willOpen ? 0.2 : 1 }, { height: to + "px", opacity: willOpen ? 1 : 0 }],
+      { duration: L.reduced() ? 1 : 560, easing: "cubic-bezier(.3,.8,.25,1)" });
+    folding.onfinish = () => { folding = null; if (!willOpen) details.open = false; };
+  });
+
+  // ---------- dok langkah ----------
+  const dockButtons = [...dock.querySelectorAll("button")];
+  const targets = dockButtons.map(b => b.dataset.go === "top" ? hero : steps[b.dataset.go - 1]);
+  // offsetTop tidak terpengaruh animasi, jadi tujuan gulirnya selalu tepat
+  const pageTop = el => { let y = 0; for (let n = el; n; n = n.offsetParent) y += n.offsetTop; return y; };
+  const glideTo = y => scrollTo({ top: Math.max(0, y), behavior: L.reduced() ? "auto" : "smooth" });
+  dockButtons.forEach((b, i) => {
+    if (b.dataset.go !== "top") b.setAttribute("aria-label", "Langkah " + targets[i].querySelector("h2").textContent.replace(/^(\d)/, "$1: "));
+    b.addEventListener("click", () => glideTo(b.dataset.go === "top" ? 0 : pageTop(targets[i]) - 20));
+  });
+  let lastY = -1, activeDock = null, editing = false;
+  // Dok baru muncul setelah pengguna mulai turun ke langkah perhitungan.
+  function followScroll() {
+    if (scrollY === lastY) return;
+    lastY = scrollY;
+    const line = innerHeight * 0.3;
+    let idx = 0;
+    targets.forEach((t, i) => { if (pageTop(t) - scrollY < line) idx = i; });
+    if (scrollY < 40) idx = 0;
+    else if (innerHeight + scrollY >= document.documentElement.scrollHeight - 8) idx = targets.length - 1;
+    dock.classList.toggle("away", !open || editing || idx === 0);
+    if (activeDock === idx) return;
+    const first = activeDock === null || activeDock === 0;
+    activeDock = idx;
+    dockButtons.forEach((b, i) => { b.classList.toggle("on", i === idx); if (i === idx) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
+    dockDrop.moveTo(dockButtons[idx], first);
+  }
+  // Di ponsel, geser secukupnya supaya kartu skor terlihat utuh.
+  function bringScoreIntoView() {
+    if (matchMedia("(min-width: 900px)").matches || !open) return;
+    const need = pageTop(result) + result.offsetHeight + 16 - innerHeight;
+    if (need > scrollY) glideTo(Math.min(need, pageTop(hero) - 10));
+  }
+  if (matchMedia("(pointer: coarse)").matches) {
+    field.addEventListener("focus", () => { editing = true; lastY = -1; });
+    field.addEventListener("blur", () => { editing = false; lastY = -1; });
+  }
+  field.addEventListener("keydown", e => { if (e.key === "Enter") { field.blur(); setTimeout(bringScoreIntoView, 260); } });
+  addEventListener("resize", () => {
+    if (activeDock !== null && !dock.hidden) dockDrop.moveTo(dockButtons[activeDock], true);
+    if (pickDrop.btn && chosen) pickDrop.moveTo(pickDrop.btn, true);
+  });
+
   resetChoice();
 })();
