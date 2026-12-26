@@ -7,21 +7,26 @@ Pengujian program terhadap empat kriteria keberhasilan.
 BERKAS adalah rockyou.txt dari repositori SecLists. Isinya data bocor, jadi tidak
 disertakan di sini. Sampel bisa dibuat ulang karena benih acaknya tetap.
 """
+
 import argparse
 import csv
 import random
 from collections import Counter
 from fractions import Fraction
-from fuzzy_engine import ATURAN, inferensi, nilai_password
+from fuzzy_engine import ATURAN, BAGIAN_MIN, HIMPUNAN, inferensi, nilai_password
 
 TINGKAT = ["Lemah", "Sedang", "Kuat"]
+urutan = TINGKAT.index
 
 
 # ---------- hitungan pembanding: luas dan momen tiap daerah (eksak) ----------
 def garis_manual(alfa):
-    """Titik-titik sudut daerah hasil komposisi, alfa = nilai tertinggi tiap keluaran."""
-    bentuk = {"Lemah": [(0, 1), (25, 1), (50, 0)], "Sedang": [(25, 0), (50, 1), (75, 0)],
-              "Kuat": [(50, 0), (75, 1), (100, 1)]}
+    """Titik sudut daerah hasil komposisi, alfa = nilai tertinggi tiap keluaran."""
+    bentuk = {
+        "Lemah": [(0, 1), (25, 1), (50, 0)],
+        "Sedang": [(25, 0), (50, 1), (75, 0)],
+        "Kuat": [(50, 0), (75, 1), (100, 1)],
+    }
 
     def mu(nama, z):
         titik = bentuk[nama]
@@ -32,6 +37,7 @@ def garis_manual(alfa):
 
     def atas(z):
         return max(mu(n, z) for n in TINGKAT)
+
     sudut = {Fraction(x) for x in (0, 25, 50, 75, 100)}
     for a in alfa.values():
         sudut |= {50 - 25 * a, 25 + 25 * a, 75 - 25 * a, 50 + 25 * a}
@@ -43,12 +49,28 @@ def garis_manual(alfa):
 def centroid_manual(panjang, variasi, kemiripan):
     p, v, k = Fraction(min(panjang, 16)), Fraction(variasi), kemiripan
 
-    def turun(x, a, b): return max(Fraction(0), min(Fraction(1), (b - x) / (b - a)))
-    def naik(x, a, b): return max(Fraction(0), min(Fraction(1), (x - a) / (b - a)))
+    def turun(x, a, b):
+        return max(Fraction(0), min(Fraction(1), (b - x) / (b - a)))
+
+    def naik(x, a, b):
+        return max(Fraction(0), min(Fraction(1), (x - a) / (b - a)))
+
     s = Fraction(5, 2)
-    mp = {"Pendek": turun(p, 7, 10), "Sedang": min(naik(p, 7, 10), turun(p, 10, 15)), "Panjang": naik(p, 10, 15)}
-    mv = {"Rendah": turun(v, 1, s), "Sedang": min(naik(v, 1, s), turun(v, s, 4)), "Tinggi": naik(v, s, 4)}
-    mk = {"Rendah": turun(k, 25, 50), "Sedang": min(naik(k, 25, 50), turun(k, 50, 75)), "Tinggi": naik(k, 50, 75)}
+    mp = {
+        "Pendek": turun(p, 7, 10),
+        "Sedang": min(naik(p, 7, 10), turun(p, 10, 15)),
+        "Panjang": naik(p, 10, 15),
+    }
+    mv = {
+        "Rendah": turun(v, 1, s),
+        "Sedang": min(naik(v, 1, s), turun(v, s, 4)),
+        "Tinggi": naik(v, s, 4),
+    }
+    mk = {
+        "Rendah": turun(k, 25, 50),
+        "Sedang": min(naik(k, 25, 50), turun(k, 50, 75)),
+        "Tinggi": naik(k, 50, 75),
+    }
     alfa = dict.fromkeys(TINGKAT, Fraction(0))
     for a, b, c, hasil in ATURAN:
         alfa[hasil] = max(alfa[hasil], min(mp[a], mv[b], mk[c]))
@@ -62,27 +84,75 @@ def centroid_manual(panjang, variasi, kemiripan):
 
 
 def uji_k1():
-    selisih = [abs(inferensi(n, v, c / n * 100)["skor"] - float(centroid_manual(n, v, Fraction(100 * c, n))))
-               for n in range(1, 21) for v in range(1, 5) for c in range(0, n + 1)]
+    selisih = [
+        abs(
+            inferensi(n, v, c / n * 100)["skor"]
+            - float(centroid_manual(n, v, Fraction(100 * c, n)))
+        )
+        for n in range(1, 21)
+        for v in range(1, 5)
+        for c in range(0, n + 1)
+    ]
     print(f"K1  {len(selisih)} kombinasi input, selisih terbesar {max(selisih):.5f}")
 
 
 def uji_k2():
-    peta = {a[:3]: a[3] for a in ATURAN}
-    print(f"K2  jumlah aturan {len(ATURAN)}, kombinasi berbeda {len(peta)}, keluaran {dict(Counter(peta.values()))}")
-    kemiripan = [i * 0.5 for i in range(201)]
-    hasil = {(n, v, k): inferensi(n, v, k) for n in range(1, 17) for v in range(1, 5) for k in kemiripan}
-    urut = {t: i for i, t in enumerate(TINGKAT)}
+    peta = {a[:3]: urutan(a[3]) for a in ATURAN}
+    print(
+        f"K2  jumlah aturan {len(ATURAN)}, kombinasi berbeda {len(peta)}, "
+        f"keluaran {dict(Counter(a[3] for a in ATURAN))}"
+    )
+    p, v, k = (list(HIMPUNAN[n]) for n in ("panjang", "variasi", "kemiripan"))
+    salah = sum(
+        peta[p[i + 1], b, c] < peta[p[i], b, c] for i in range(2) for b in v for c in k
+    )
+    salah += sum(
+        peta[a, v[i + 1], c] < peta[a, v[i], c] for i in range(2) for a in p for c in k
+    )
+    salah += sum(
+        peta[a, b, k[i + 1]] > peta[a, b, k[i]] for i in range(2) for a in p for b in v
+    )
+    print(
+        f"    aturan yang arah keluarannya salah: {salah} "
+        "dari 54 pasangan aturan bertetangga"
+    )
+
+    # Pemeriksaan pada hasil akhir: semua nilai input yang bisa terjadi untuk
+    # 1-24 karakter, c = jumlah karakter yang cocok dengan password umum (0 atau >= 5)
+    def pilihan(n):
+        return [0] + list(range(BAGIAN_MIN, n + 1))
+
+    hasil = {
+        (n, b, c): inferensi(n, b, c / n * 100)
+        for n in range(1, 25)
+        for b in range(1, min(n, 4) + 1)
+        for c in pilihan(n)
+    }
     pasangan = {
-        "panjang bertambah": [((n, v, k), (n + 1, v, k)) for n in range(1, 16) for v in range(1, 5) for k in kemiripan],
-        "variasi bertambah": [((n, v, k), (n, v + 1, k)) for n in range(1, 17) for v in range(1, 4) for k in kemiripan],
-        "kemiripan berkurang": [((n, v, kemiripan[i + 1]), (n, v, kemiripan[i]))
-                                for n in range(1, 17) for v in range(1, 5) for i in range(200)],
+        "ditambah 1 karakter": [
+            (x, (x[0] + 1, x[1], x[2])) for x in hasil if x[0] < 24
+        ],
+        "variasi bertambah": [
+            (x, (x[0], x[1] + 1, x[2]))
+            for x in hasil
+            if (x[0], x[1] + 1, x[2]) in hasil
+        ],
+        "karakter cocok berkurang": [
+            (x, (x[0], x[1], pilihan(x[0])[pilihan(x[0]).index(x[2]) - 1]))
+            for x in hasil
+            if x[2] > 0
+        ],
     }
     for nama, daftar in pasangan.items():
-        turun = sum(urut[hasil[b]["kategori"]] < urut[hasil[a]["kategori"]] for a, b in daftar)
+        turun = sum(
+            urutan(hasil[b]["kategori"]) < urutan(hasil[a]["kategori"])
+            for a, b in daftar
+        )
         skor = max(hasil[a]["skor"] - hasil[b]["skor"] for a, b in daftar)
-        print(f"    {nama:<20}: {len(daftar)} pasangan, kategori turun {turun}, penurunan skor terbesar {skor:.2f}")
+        print(
+            f"    {nama:<25}: {len(daftar)} pasangan, kategori turun {turun}, "
+            f"penurunan skor terbesar {skor:.2f}"
+        )
 
 
 def uji_k3():
@@ -93,8 +163,11 @@ def uji_k3():
         h = nilai_password(d["password"])
         cocok = h["kategori"] == d["harapan"]
         sesuai += cocok
-        print(f"    {i:>2} {d['password']:<26} p={h['panjang']:<3} v={h['variasi']} k={h['kemiripan']:6.2f} "
-              f"skor={h['skor']:5.2f} {h['kategori']:<6} harapan={d['harapan']:<6} {'sesuai' if cocok else 'TIDAK'}")
+        print(
+            f"    {i:>2} {d['password']:<26} p={h['panjang']:<3} v={h['variasi']} "
+            f"k={h['kemiripan']:6.2f} skor={h['skor']:5.2f} {h['kategori']:<6} "
+            f"harapan={d['harapan']:<6} {'sesuai' if cocok else 'TIDAK'}"
+        )
     print(f"K3  {sesuai} dari {len(daftar)} sesuai = {sesuai / len(daftar) * 100:.1f}%")
 
 
@@ -118,16 +191,23 @@ def ambil_sampel(berkas):
 def uji_k4(berkas):
     from scipy.stats import spearmanr
     from zxcvbn import zxcvbn
+
     _, uji = ambil_sampel(berkas)
     bandingan = [zxcvbn(p) for p in uji]
-    acuan = ["Lemah" if z["score"] <= 1 else "Sedang" if z["score"] == 2 else "Kuat" for z in bandingan]
+    acuan = [
+        "Lemah" if z["score"] <= 1 else "Sedang" if z["score"] == 2 else "Kuat"
+        for z in bandingan
+    ]
     tebakan = [float(z["guesses_log10"]) for z in bandingan]
     hasil = [nilai_password(p) for p in uji]
-    urut = {t: i for i, t in enumerate(TINGKAT)}
-    beda = [urut[h["kategori"]] - urut[a] for h, a in zip(hasil, acuan)]
-    print(f"K4  {len(uji)} password, korelasi Spearman {spearmanr([h['skor'] for h in hasil], tebakan).statistic:.3f}")
-    print(f"    lebih tinggi {sum(b > 0 for b in beda)}, sama {sum(b == 0 for b in beda)}, "
-          f"lebih rendah satu tingkat {sum(b == -1 for b in beda)}, dua tingkat {sum(b == -2 for b in beda)}")
+    beda = [urutan(h["kategori"]) - urutan(a) for h, a in zip(hasil, acuan)]
+    rho = spearmanr([h["skor"] for h in hasil], tebakan).statistic
+    print(f"K4  {len(uji)} password, korelasi Spearman {rho:.3f}")
+    print(
+        f"    lebih tinggi {sum(b > 0 for b in beda)}, "
+        f"sama {beda.count(0)}, lebih rendah satu tingkat {beda.count(-1)}, "
+        f"dua tingkat {beda.count(-2)}"
+    )
     silang = Counter(zip(acuan, (h["kategori"] for h in hasil)))
     for a in TINGKAT:
         print(f"    zxcvbn {a:<6}", [silang[a, b] for b in TINGKAT])

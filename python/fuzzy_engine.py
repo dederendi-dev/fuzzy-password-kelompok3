@@ -6,6 +6,7 @@ Tahapan: (1) pembentukan himpunan fuzzy, (2) aplikasi fungsi implikasi MIN,
 (3) komposisi aturan MAX, (4) penegasan dengan metode centroid.
 Password hanya dihitung di memori, tidak disimpan dan tidak dikirim.
 """
+
 from pathlib import Path
 import numpy as np
 
@@ -13,31 +14,31 @@ import numpy as np
 # Parameter himpunan fuzzy
 # ---------------------------------------------------------------
 HIMPUNAN = {
-    "panjang": {                                   # semesta [0, 16] karakter
-        "Pendek":  ("turun",    (7, 10)),
-        "Sedang":  ("segitiga", (7, 10, 15)),
-        "Panjang": ("naik",     (10, 15)),
+    "panjang": {  # semesta [0, 16] karakter
+        "Pendek": ("turun", (7, 10)),
+        "Sedang": ("segitiga", (7, 10, 15)),
+        "Panjang": ("naik", (10, 15)),
     },
-    "variasi": {                                   # semesta [1, 4] jenis
-        "Rendah":  ("turun",    (1, 2.5)),
-        "Sedang":  ("segitiga", (1, 2.5, 4)),
-        "Tinggi":  ("naik",     (2.5, 4)),
+    "variasi": {  # semesta [1, 4] jenis
+        "Rendah": ("turun", (1, 2.5)),
+        "Sedang": ("segitiga", (1, 2.5, 4)),
+        "Tinggi": ("naik", (2.5, 4)),
     },
-    "kemiripan": {                                 # semesta [0, 100] persen
-        "Rendah":  ("turun",    (25, 50)),
-        "Sedang":  ("segitiga", (25, 50, 75)),
-        "Tinggi":  ("naik",     (50, 75)),
+    "kemiripan": {  # semesta [0, 100] persen
+        "Rendah": ("turun", (25, 50)),
+        "Sedang": ("segitiga", (25, 50, 75)),
+        "Tinggi": ("naik", (50, 75)),
     },
-    "kekuatan": {                                  # semesta [0, 100]
-        "Lemah":   ("turun",    (25, 50)),
-        "Sedang":  ("segitiga", (25, 50, 75)),
-        "Kuat":    ("naik",     (50, 75)),
+    "kekuatan": {  # semesta [0, 100]
+        "Lemah": ("turun", (25, 50)),
+        "Sedang": ("segitiga", (25, 50, 75)),
+        "Kuat": ("naik", (50, 75)),
     },
 }
-PANJANG_MAKS = 16               # batas atas semesta panjang password
-BATAS_SEDANG = 37.5             # titik potong himpunan Lemah dan Sedang
-BATAS_KUAT = 62.5               # titik potong himpunan Sedang dan Kuat
-Z = np.linspace(0, 100, 1001)   # titik-titik semesta kekuatan
+PANJANG_MAKS = 16  # batas atas semesta panjang password
+BATAS_SEDANG = 37.5  # titik potong himpunan Lemah dan Sedang
+BATAS_KUAT = 62.5  # titik potong himpunan Sedang dan Kuat
+Z = np.linspace(0, 100, 1001)  # titik-titik semesta kekuatan
 
 
 # ---------------------------------------------------------------
@@ -61,8 +62,10 @@ def derajat(jenis, parameter, x):
 
 
 def fuzzifikasi(variabel, x):
-    return {nama: float(derajat(jenis, p, x))
-            for nama, (jenis, p) in HIMPUNAN[variabel].items()}
+    return {
+        nama: float(derajat(jenis, p, x))
+        for nama, (jenis, p) in HIMPUNAN[variabel].items()
+    }
 
 
 # ---------------------------------------------------------------
@@ -70,27 +73,29 @@ def fuzzifikasi(variabel, x):
 # ---------------------------------------------------------------
 BERKAS_UMUM = Path(__file__).resolve().parent / "data" / "password_umum.txt"
 PASSWORD_UMUM = set(BERKAS_UMUM.read_text(encoding="utf-8").split())
-BAGIAN_MIN = 5                                  # bagian terpendek yang dicocokkan
+BAGIAN_MIN = 5  # bagian terpendek yang dicocokkan
 BAGIAN_MAKS = max(len(p) for p in PASSWORD_UMUM)
-HURUF_ASLI = str.maketrans("4@31!05$7", "aaeiiosst")   # contoh: p@ssw0rd -> password
+HURUF_ASLI = str.maketrans("4@31!05$7", "aaeiiosst")  # contoh: p@ssw0rd -> password
 
 
 def hitung_variasi(password):
-    return sum([
-        any(c.islower() for c in password),
-        any(c.isupper() for c in password),
-        any(c.isdigit() for c in password),
-        any(not c.isalnum() for c in password),
-    ])
+    return sum(
+        [
+            any(c.islower() for c in password),
+            any(c.isupper() for c in password),
+            any(c.isdigit() for c in password),
+            any(not c.isalnum() for c in password),
+        ]
+    )
 
 
 def karakter_cocok(teks):
-    """Jumlah terbanyak karakter yang menjadi bagian password umum (tanpa tumpang tindih)."""
+    """Jumlah terbanyak karakter yang tercakup password umum, tanpa tumpang tindih."""
     terbaik = [0] * (len(teks) + 1)
     for i in range(1, len(teks) + 1):
         terbaik[i] = terbaik[i - 1]
         for n in range(BAGIAN_MIN, min(i, BAGIAN_MAKS) + 1):
-            if teks[i - n:i] in PASSWORD_UMUM:
+            if teks[i - n : i] in PASSWORD_UMUM:
                 terbaik[i] = max(terbaik[i], terbaik[i - n] + n)
     return terbaik[-1]
 
@@ -106,9 +111,9 @@ def hitung_kemiripan(password):
 # ---------------------------------------------------------------
 def konsekuen(p, v, k):
     """p, v, k = indeks himpunan panjang, variasi, dan kemiripan (0, 1, 2)."""
-    if p == 0 or k == 2:                # Pendek, atau sangat mirip password umum
+    if p == 0 or k == 2:  # Pendek, atau sangat mirip password umum
         return "Lemah"
-    if p == 2 and k == 0:               # Panjang dan tidak mirip password umum
+    if p == 2 and k == 0:  # Panjang dan tidak mirip password umum
         return "Kuat"
     nilai = p + v + (2 - k)
     return "Lemah" if nilai <= 2 else ("Sedang" if nilai <= 4 else "Kuat")
@@ -148,17 +153,33 @@ def inferensi(panjang, variasi, kemiripan):
         hasil = np.minimum(alfa, derajat(jenis, parameter, Z))
         # Tahap 3: komposisi aturan MAX
         gabungan = np.maximum(gabungan, hasil)
-        aktif.append({"no": nomor, "panjang": p, "variasi": v, "kemiripan": k,
-                      "keluaran": keluaran, "alfa": alfa})
+        aktif.append(
+            {
+                "no": nomor,
+                "panjang": p,
+                "variasi": v,
+                "kemiripan": k,
+                "keluaran": keluaran,
+                "alfa": alfa,
+            }
+        )
 
     # Tahap 4: penegasan (defuzzifikasi) centroid
     langkah = Z[1] - Z[0]
+
     def integral(y):
         return float(np.sum((y[1:] + y[:-1]) / 2) * langkah)
+
     skor = integral(Z * gabungan) / integral(gabungan)
-    return {"skor": skor, "kategori": tentukan_kategori(skor), "mu_panjang": mu_p,
-            "mu_variasi": mu_v, "mu_kemiripan": mu_k, "aturan_aktif": aktif,
-            "gabungan": gabungan}
+    return {
+        "skor": skor,
+        "kategori": tentukan_kategori(skor),
+        "mu_panjang": mu_p,
+        "mu_variasi": mu_v,
+        "mu_kemiripan": mu_k,
+        "aturan_aktif": aktif,
+        "gabungan": gabungan,
+    }
 
 
 def nilai_password(password):

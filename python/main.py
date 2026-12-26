@@ -1,4 +1,5 @@
 """Menjalankan penilaian password lewat terminal."""
+
 import argparse
 from getpass import getpass
 from fuzzy_engine import ATURAN, nilai_password
@@ -11,8 +12,10 @@ def angka(x, desimal=2):
 
 
 def kalimat(p, v, k, hasil):
-    return (f"IF Panjang {p.upper()} AND Variasi {v.upper()} AND Kemiripan {k.upper()} "
-            f"THEN Kekuatan {hasil.upper()}")
+    return (
+        f"IF Panjang {p.upper()} AND Variasi {v.upper()} AND Kemiripan {k.upper()} "
+        f"THEN Kekuatan {hasil.upper()}"
+    )
 
 
 def tampilkan(password):
@@ -22,23 +25,35 @@ def tampilkan(password):
     print(f"  Variasi   : {h['variasi']} jenis karakter")
     print(f"  Kemiripan : {angka(h['kemiripan'])} %")
     print("Fuzzifikasi")
-    for label, kunci in [("Panjang", "mu_panjang"), ("Variasi", "mu_variasi"),
-                         ("Kemiripan", "mu_kemiripan")]:
+    for label, kunci in [
+        ("Panjang", "mu_panjang"),
+        ("Variasi", "mu_variasi"),
+        ("Kemiripan", "mu_kemiripan"),
+    ]:
         isi = "; ".join(f"{n} = {angka(m, 4)}" for n, m in h[kunci].items())
         print(f"  {label:<10}: {isi}")
     print("Aturan yang aktif (implikasi MIN)")
     for a in h["aturan_aktif"]:
-        print(f"  R{a['no']:<2} " + kalimat(a["panjang"], a["variasi"], a["kemiripan"], a["keluaran"])
-              + f" (alfa = {angka(a['alfa'], 4)})")
+        print(
+            f"  R{a['no']:<2} "
+            + kalimat(a["panjang"], a["variasi"], a["kemiripan"], a["keluaran"])
+            + f" (alfa = {angka(a['alfa'], 4)})"
+        )
     print("Komposisi MAX dan defuzzifikasi centroid")
     print(f"  Skor      : {angka(h['skor'])}")
     print(f"  Kategori  : {h['kategori']}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Tingkat kekuatan password - Fuzzy Mamdani")
-    parser.add_argument("--contoh", action="store_true", help="jalankan tiga contoh password")
-    parser.add_argument("--aturan", action="store_true", help="tampilkan 27 aturan fuzzy")
+    parser = argparse.ArgumentParser(
+        description="Tingkat kekuatan password - Fuzzy Mamdani"
+    )
+    parser.add_argument(
+        "--contoh", action="store_true", help="jalankan tiga contoh password"
+    )
+    parser.add_argument(
+        "--aturan", action="store_true", help="tampilkan 27 aturan fuzzy"
+    )
     pilihan = parser.parse_args()
     if pilihan.aturan:
         for no, (p, v, k, hasil) in enumerate(ATURAN, start=1):
@@ -50,9 +65,9 @@ def main():
             tampilkan(password)
         return
     password = getpass("Masukkan password (tidak terlihat saat diketik): ")
-    if not password:
+    while not password:
         print("Password tidak boleh kosong.")
-        return
+        password = getpass("Masukkan password (tidak terlihat saat diketik): ")
     tampilkan(password)
 
 
