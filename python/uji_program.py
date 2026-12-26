@@ -1,19 +1,30 @@
 """
 Pengujian program terhadap empat kriteria keberhasilan.
 
-  python uji_program.py                    -> K1 (hitungan manual), K2, dan K3
+  python uji_program.py                    -> K1 (hitungan manual) dan K2
+  python uji_program.py --dataset BERKAS   -> ditambah K3 (dataset berlabel)
   python uji_program.py --rockyou BERKAS   -> ditambah K4 (pembanding zxcvbn)
 
-BERKAS adalah rockyou.txt dari repositori SecLists. Isinya data bocor, jadi tidak
-disertakan di sini. Sampel bisa dibuat ulang karena benih acaknya tetap.
+Dataset berlabel: Password Strength Classifier Dataset (Bansal, 2019).
+rockyou.txt: repositori SecLists. Keduanya berisi data bocor, jadi tidak disertakan
+di sini. Sampel bisa dibuat ulang karena benih acaknya tetap.
 """
 
 import argparse
-import csv
 import random
 from collections import Counter
 from fractions import Fraction
-from fuzzy_engine import ATURAN, BAGIAN_MIN, HIMPUNAN, inferensi, nilai_password
+from functools import lru_cache
+from fuzzy_engine import (
+    ATURAN,
+    BAGIAN_MIN,
+    HIMPUNAN,
+    PANJANG_MAKS,
+    hitung_kemiripan,
+    hitung_variasi,
+    inferensi,
+    nilai_password,
+)
 
 TINGKAT = ["Lemah", "Sedang", "Kuat"]
 urutan = TINGKAT.index
@@ -155,20 +166,56 @@ def uji_k2():
         )
 
 
-def uji_k3():
-    with open("data/skenario.csv", encoding="utf-8", newline="") as f:
-        daftar = list(csv.DictReader(f))
-    sesuai = 0
-    for i, d in enumerate(daftar, start=1):
-        h = nilai_password(d["password"])
-        cocok = h["kategori"] == d["harapan"]
-        sesuai += cocok
-        print(
-            f"    {i:>2} {d['password']:<26} p={h['panjang']:<3} v={h['variasi']} "
-            f"k={h['kemiripan']:6.2f} skor={h['skor']:5.2f} {h['kategori']:<6} "
-            f"harapan={d['harapan']:<6} {'sesuai' if cocok else 'TIDAK'}"
+def baca_dataset(berkas):
+    """Membaca password dan labelnya: 0 = Lemah, 1 = Sedang, 2 = Kuat."""
+    data = {}
+    with open(berkas, encoding="utf-8-sig", errors="replace", newline="") as f:
+        ada_indeks = next(f).startswith("index,")
+        for baris in f:
+            if ada_indeks:
+                baris = baris.partition(",")[2]
+            teks, _, label = baris.rstrip("\r\n").rpartition(",")
+            if teks and label in ("0", "1", "2"):
+                if len(teks) > 1 and teks[0] == teks[-1] == '"':
+                    teks = teks[1:-1].replace('""', '"')
+                data[teks] = int(label)
+    return data
+
+
+def ambil_sampel_label(data):
+    """500 password acak dari setiap label."""
+    sampel = []
+    for label in range(3):
+        isi = sorted(p for p in data if data[p] == label)
+        sampel += [(p, label) for p in random.Random(2026).sample(isi, 500)]
+    return sampel
+
+
+@lru_cache(maxsize=None)
+def kategori_cepat(panjang, variasi, kemiripan):
+    return inferensi(panjang, variasi, kemiripan)["kategori"]
+
+
+def uji_k3(berkas):
+    data = baca_dataset(berkas)
+    for nama, isi in (
+        ("sampel seimbang", ambil_sampel_label(data)),
+        ("seluruh data", list(data.items())),
+    ):
+        silang = Counter(
+            (
+                TINGKAT[label],
+                kategori_cepat(
+                    min(len(p), PANJANG_MAKS), hitung_variasi(p), hitung_kemiripan(p)
+                ),
+            )
+            for p, label in isi
         )
-    print(f"K3  {sesuai} dari {len(daftar)} sesuai = {sesuai / len(daftar) * 100:.1f}%")
+        sesuai = sum(silang[t, t] for t in TINGKAT)
+        persen = sesuai / len(isi) * 100
+        print(f"K3  {nama}: {sesuai} dari {len(isi)} sesuai label = {persen:.1f}%")
+        for a in TINGKAT:
+            print(f"    label {a:<6}", [silang[a, b] for b in TINGKAT])
 
 
 def ambil_sampel(berkas):
@@ -215,10 +262,12 @@ def uji_k4(berkas):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Pengujian proyek fuzzy password")
+    parser.add_argument("--dataset", help="lokasi berkas dataset berlabel (CSV)")
     parser.add_argument("--rockyou", help="lokasi berkas rockyou.txt")
     pilihan = parser.parse_args()
     uji_k1()
     uji_k2()
-    uji_k3()
+    if pilihan.dataset:
+        uji_k3(pilihan.dataset)
     if pilihan.rockyou:
         uji_k4(pilihan.rockyou)

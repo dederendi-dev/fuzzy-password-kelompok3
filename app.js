@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
 
-  const SAMPLES = ["123456", "Password123!", "kopisusu77", "Admin-kampus", "B3rjalan_Pagi#72", "sayasukamakannasigoreng"];
+  const SAMPLES = ["123456", "honey5", "handball62", "swizzlestick1", "freehosting88!", "g7g-yfo-UKg-evF"];
   const SET_COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
   const OUT_COLORS = { lemah: "var(--lemah)", sedang: "var(--sedang)", kuat: "var(--kuat)" };
   const LABEL = { pendek: "Pendek", sedang: "Sedang", panjang: "Panjang", rendah: "Rendah", tinggi: "Tinggi", lemah: "Lemah", kuat: "Kuat" };

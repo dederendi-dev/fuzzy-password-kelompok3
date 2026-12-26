@@ -4,7 +4,7 @@ import argparse
 from getpass import getpass
 from fuzzy_engine import ATURAN, nilai_password
 
-CONTOH = ["123456", "Admin-kampus", "B3rjalan_Pagi#72"]
+CONTOH = ["123456", "swizzlestick1", "g7g-yfo-UKg-evF"]
 
 
 def angka(x, desimal=2):
