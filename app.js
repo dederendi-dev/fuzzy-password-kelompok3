@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
 
-  const SAMPLES = ["123456", "amin123", "AminKKN2026!", "B3rjalan_Pagi#72", "qwerty123", "R4nd0m!K0d3_83x"];
+  const SAMPLES = ["123456", "Password123!", "kopisusu77", "Admin-kampus", "B3rjalan_Pagi#72", "sayasukamakannasigoreng"];
   const SET_COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
   const OUT_COLORS = { lemah: "var(--lemah)", sedang: "var(--sedang)", kuat: "var(--kuat)" };
   const LABEL = { pendek: "Pendek", sedang: "Sedang", panjang: "Panjang", rendah: "Rendah", tinggi: "Tinggi", lemah: "Lemah", kuat: "Kuat" };
@@ -49,7 +49,7 @@
     [...brk].sort((a, b) => a - b).forEach(x => pts.push(`${sx(x).toFixed(1)},${sy(F.mf(set, x)).toFixed(1)}`));
     return pts.join(" ");
   }
-  const peakOf = set => set.type === "tri" ? set.p[1] : (set.p[1] + set.p[2]) / 2;
+  const peakOf = (set, dom) => set.type === "segitiga" ? set.p[1] : (set.type === "turun" ? (dom[0] + set.p[0]) / 2 : (set.p[1] + dom[1]) / 2);
 
   // Grafik keanggotaan: penanda meluncur ke nilai baru, angka akhirnya tetap angka asli dari mesin fuzzy.
   class MemberChart {
@@ -76,7 +76,7 @@
       Object.entries(this.def.sets).forEach(([name, set], i) => {
         svg.appendChild(svgEl("polyline", { points: curvePoints(set, dom, sx, sy, 200), class: "curve draw", pathLength: 1, "stroke-dasharray": 1, stroke: SET_COLORS[i] }));
         const half = cap(name).length * 3.8;
-        const x = Math.min(W - P.r - half, Math.max(edge + half, sx(peakOf(set))));
+        const x = Math.min(W - P.r - half, Math.max(edge + half, sx(peakOf(set, dom))));
         edge = x + half + 9;
         svg.appendChild(svgEl("text", { x, y: 15, "text-anchor": "middle", class: "name", fill: SET_COLORS[i] }, cap(name)));
       });
@@ -123,7 +123,7 @@
       this.sx = sx; this.sy = sy;
       Object.entries(def.sets).forEach(([name, set]) => {
         svg.appendChild(svgEl("polyline", { points: curvePoints(set, def.domain, sx, sy, 200), class: "ghost", stroke: OUT_COLORS[name] }));
-        svg.appendChild(svgEl("text", { x: sx(peakOf(set)), y: 17, "text-anchor": "middle", class: "name", fill: OUT_COLORS[name] }, cap(name)));
+        svg.appendChild(svgEl("text", { x: sx(peakOf(set, def.domain)), y: 17, "text-anchor": "middle", class: "name", fill: OUT_COLORS[name] }, cap(name)));
       });
       this.area = svg.appendChild(svgEl("path", { class: "area" }));
       this.line = svg.appendChild(svgEl("line", { y1: sy(0), y2: sy(1), class: "center" }));
@@ -153,8 +153,8 @@
   }
 
   const charts = {
-    panjang: new MemberChart($("chartPanjang"), $("muPanjang"), "panjang", [0, 8, 16, 32, 48, 64]),
-    variasi: new MemberChart($("chartVariasi"), $("muVariasi"), "variasi", [0, 1, 2, 3, 4]),
+    panjang: new MemberChart($("chartPanjang"), $("muPanjang"), "panjang", [0, 4, 7, 10, 15]),
+    variasi: new MemberChart($("chartVariasi"), $("muVariasi"), "variasi", [1, 2, 3, 4]),
     kemiripan: new MemberChart($("chartKemiripan"), $("muKemiripan"), "kemiripan", [0, 25, 50, 75, 100])
   };
   $("chartOutput").classList.add("plot");
@@ -218,32 +218,22 @@
   });
 
   // ---------- tampilan ----------
-  function closestCommon(pw) {
-    const c = pw.toLowerCase();
-    let best = { name: "-", score: -1 };
-    F.COMMON_PASSWORDS.forEach(p => { const s = F.sequenceRatio(c, p) * 100; if (s > best.score) best = { name: p, score: s }; });
-    return best.name;
-  }
-
   const TYPE_NAMES = ["huruf kecil", "huruf besar", "angka", "simbol"];
   $("features").innerHTML = `
-      <div class="feat"><p class="k">Panjang password</p><p class="v" data-f="len"></p><p class="d">karakter (semesta 0–64)</p></div>
+      <div class="feat"><p class="k">Panjang password</p><p class="v" data-f="len"></p><p class="d" data-f="lenNote"></p></div>
       <div class="feat wide"><p class="k">Variasi jenis karakter</p><p class="v"><span data-f="var"></span> <small>dari 4</small></p>
         <div class="chips">${TYPE_NAMES.map(n => `<span class="chip">${n}</span>`).join("")}</div></div>
-      <div class="feat"><p class="k">Kemiripan dengan password umum</p><p class="v" data-f="sim"></p><p class="d">paling mirip: <code data-f="near"></code></p></div>`;
+      <div class="feat"><p class="k">Kemiripan dengan password umum</p><p class="v" data-f="sim"></p><p class="d">bagian yang cocok: <code data-f="near"></code></p></div>`;
   const feat = k => $("features").querySelector(`[data-f="${k}"]`);
   const chips = [...$("features").querySelectorAll(".chip")];
 
-  function renderFeatures(pw, r) {
-    const chars = Array.from(pw);
-    const types = [
-      chars.some(c => /\p{Ll}/u.test(c)), chars.some(c => /\p{Lu}/u.test(c)),
-      chars.some(c => /\p{Nd}/u.test(c)), chars.some(c => !/[\p{L}\p{N}]/u.test(c))
-    ];
+  function renderInputs(r) {
+    const types = r.jenisKarakter;
     feat("len").textContent = r.panjang;
+    feat("lenNote").textContent = r.panjang > F.PANJANG_MAKS ? `karakter, dihitung ${F.PANJANG_MAKS} (semesta 0–16)` : "karakter (semesta 0–16)";
     feat("var").textContent = r.jumlahJenisKarakter;
     feat("sim").textContent = nf(r.kemiripan, 2) + "%";
-    feat("near").textContent = closestCommon(pw);
+    feat("near").textContent = r.bagianCocok.length ? r.bagianCocok.join(", ") : "tidak ada";
     chips.forEach((c, i) => {
       if (types[i] && !c.classList.contains("on")) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
       c.classList.toggle("on", types[i]);
@@ -329,13 +319,13 @@
       badge.textContent = r.kategori; badge.classList.remove("swap"); void badge.offsetWidth; badge.classList.add("swap");
     }
     setMood(r.kategori);
-    renderFeatures(pw, r);
+    renderInputs(r);
     charts.panjang.set(r.panjang, r.derajatPanjang);
     charts.variasi.set(r.jumlahJenisKarakter, r.derajatVariasi);
-    charts.kemiripan.set(r.kemiripan, r.derajatKemiripan);
+    charts.kemiripan.set(r.kemiripanMentah, r.derajatKemiripan);
     renderRules(r);
     output.set(r);
-    $("centroidText").innerHTML = `Centroid z* = <b>${nf(r.skor, 2)}</b>, sehingga kategori kekuatan password adalah <b>${r.kategori}</b> (Lemah &lt; 40, Sedang 40 sampai &lt; 70, Kuat ≥ 70).`;
+    $("centroidText").innerHTML = `Centroid z* = <b>${nf(r.skor, 2)}</b>, sehingga kategori kekuatan password adalah <b>${r.kategori}</b> (Lemah &lt; 37,5; Sedang 37,5 sampai &lt; 62,5; Kuat ≥ 62,5).`;
     current = {
       panjang: r.panjang, jumlah_jenis_karakter: r.jumlahJenisKarakter, kemiripan: r.kemiripan,
       skor: r.skor, kategori_sistem: r.kategori, jumlah_aturan_aktif: r.aturanAktif.length
@@ -356,7 +346,7 @@
     $("choice").classList.remove("has"); pickDrop.shown = false;
     $("sendBtn").disabled = true;
     $("sendStatus").textContent = dbReady()
-      ? "Yang disimpan hanya angka fitur, skor, kategori sistem, dan pilihanmu. Password tidak ikut disimpan."
+      ? "Yang disimpan hanya nilai input, skor, kategori sistem, dan pilihanmu. Password tidak ikut disimpan."
       : "Database belum terhubung, jadi penilaian belum bisa dikirim. Perhitungan fuzzy tetap berjalan normal.";
   }
   picks.forEach(b => b.addEventListener("click", () => {

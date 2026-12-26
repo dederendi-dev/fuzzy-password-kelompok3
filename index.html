@@ -48,14 +48,14 @@
       <div class="meter" aria-hidden="true">
         <div class="track" id="meterTrack"><i class="b-lemah"></i><i class="b-sedang"></i><i class="b-kuat"></i></div>
         <div id="meterPin" class="lens"><div class="lens-view" id="lensView"></div></div>
-        <div class="zones"><div class="zone z-lemah">Lemah &lt;40</div><div class="zone z-sedang">Sedang 40–&lt;70</div><div class="zone z-kuat">Kuat ≥70</div></div>
+        <div class="zones"><div class="zone z-lemah">Lemah &lt;37,5</div><div class="zone z-sedang">Sedang</div><div class="zone z-kuat">Kuat ≥62,5</div></div>
       </div>
     </section>
     </div>
 
     <section id="steps" hidden>
       <article class="card step" data-glass>
-        <h2 id="langkah-1"><span class="num">1</span>Ekstraksi fitur (input crisp)</h2>
+        <h2 id="langkah-1"><span class="num">1</span>Penentuan nilai input (crisp)</h2>
         <div class="feat-grid" id="features"></div>
       </article>
 
@@ -64,7 +64,7 @@
         <p class="muted">Nilai crisp tiap input diubah menjadi derajat keanggotaan μ pada himpunan fuzzy-nya. Garis putus-putus menunjukkan posisi nilai input.</p>
         <div class="charts3">
           <figure><figcaption>Panjang password (karakter)</figcaption><div id="chartPanjang"></div><div class="mu" id="muPanjang"></div></figure>
-          <figure><figcaption>Variasi jenis karakter (0–4)</figcaption><div id="chartVariasi"></div><div class="mu" id="muVariasi"></div></figure>
+          <figure><figcaption>Variasi jenis karakter (1–4)</figcaption><div id="chartVariasi"></div><div class="mu" id="muVariasi"></div></figure>
           <figure><figcaption>Kemiripan dengan password umum (%)</figcaption><div id="chartKemiripan"></div><div class="mu" id="muKemiripan"></div></figure>
         </div>
       </article>
@@ -80,7 +80,7 @@
       </article>
 
       <article class="card step" data-glass>
-        <h2 id="langkah-4"><span class="num">4</span>Komposisi aturan (MAX) dan defuzzifikasi centroid</h2>
+        <h2 id="langkah-4"><span class="num">4</span>Komposisi aturan (MAX) dan penegasan centroid</h2>
         <p class="muted">Hasil implikasi semua aturan aktif digabung dengan operator MAX, lalu titik pusat daerahnya dihitung: z* = Σ z·μ(z) / Σ μ(z).</p>
         <div id="chartOutput"></div>
         <p class="centroid-text" id="centroidText"></p>
@@ -96,13 +96,13 @@
           <button type="button" data-cat="Kuat" class="c-kuat">Kuat</button>
         </div>
         <button id="sendBtn" type="button" class="primary" data-shine disabled>Kirim penilaian</button>
-        <p class="note" id="sendStatus">Yang disimpan hanya angka fitur, skor, kategori sistem, dan pilihanmu. Password tidak ikut disimpan.</p>
+        <p class="note" id="sendStatus">Yang disimpan hanya nilai input, skor, kategori sistem, dan pilihanmu. Password tidak ikut disimpan.</p>
       </article>
     </section>
   </main>
 
   <footer class="wrap foot">
-    <p>Metode: Fuzzy Inference System Mamdani (implikasi MIN, komposisi MAX, defuzzifikasi centroid). Daftar password umum yang dipakai masih berupa daftar contoh kecil, bukan basis data kebocoran yang lengkap.</p>
+    <p>Metode: Fuzzy Inference System Mamdani (implikasi MIN, komposisi MAX, defuzzifikasi centroid). Daftar password umum berasal dari SecLists dan belum mencakup semua password yang pernah bocor.</p>
   </footer>
 
   <nav class="dock" id="dock" aria-label="Langkah perhitungan" hidden>
@@ -116,6 +116,7 @@
   </nav>
 
   <script src="config.js"></script>
+  <script src="password-umum.js"></script>
   <script src="fuzzy-engine.js"></script>
   <script src="liquid.js"></script>
   <script src="app.js"></script>

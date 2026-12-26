@@ -1,31 +1,46 @@
-# Web Demo — Penentuan Tingkat Kekuatan Password (Fuzzy Mamdani)
+# Penentuan Tingkat Kekuatan Password (Fuzzy Mamdani)
 
-Versi web dari prototipe Python kelompok 3 (Komputasi Lunak, Kelas A, UMP).
-Mesin fuzzy (`fuzzy-engine.js`) adalah porting langsung dari `fuzzy_engine.py`:
-parameter fungsi keanggotaan, 27 aturan, operator MIN–MAX, dan defuzzifikasi centroid sama persis.
-Hasilnya sudah dicocokkan dengan versi Python pada 625 password uji (selisih skor 0).
+Proyek Komputasi Lunak Kelompok 3 Kelas A, Universitas Muhammadiyah Purwokerto.
+Web: https://fuzzy-password-kelompok3.vercel.app
+
+Program menilai password dari tiga input: panjang, variasi jenis karakter, dan kemiripan dengan password umum.
+Metodenya fuzzy Mamdani dengan 27 aturan IF-THEN, implikasi MIN, komposisi MAX, dan penegasan centroid.
 
 ## Isi folder
-- `index.html`, `style.css`, `app.js` — tampilan web
-- `liquid.js` — efek liquid glass (latar cair, pembiasan panel, animasi pegas). Hanya tampilan, tidak ada hitungan fuzzy
-- `fonts/` — font Figtree (lisensi SIL OFL, lihat `fonts/OFL.txt`) dan `titik.woff2` (titik password)
-- `fuzzy-engine.js` — mesin fuzzy Mamdani
-- `config.js` — alamat dan anon key Supabase (kosong = penilaian pengguna nonaktif)
-- `supabase/setup.sql` — skrip pembuatan tabel penilaian di Supabase
+- `python/`: program Python
+  - `fuzzy_engine.py`: himpunan fuzzy, 27 aturan, dan inferensi Mamdani
+  - `main.py`: menjalankan penilaian lewat terminal
+  - `uji_program.py`: pengujian terhadap kriteria keberhasilan
+  - `data/`: daftar password umum dan 24 skenario uji
+- `index.html`, `style.css`, `app.js`, `liquid.js`: tampilan web
+- `fuzzy-engine.js`, `password-umum.js`: mesin fuzzy dan daftar password umum versi web
+- `config.js`, `supabase/setup.sql`: pengaturan database penilaian pengguna
+- `fonts/`: font Figtree (SIL OFL) dan `titik.woff2` (titik password)
 
-## Deploy
-Repo ini terhubung ke Vercel sebagai situs statis (Framework Preset: Other, tanpa build command). Setiap push ke branch `main` otomatis di-deploy ulang.
-
-## Menjalankan secara lokal
-Buka terminal di folder ini, lalu jalankan:
-
+## Menjalankan program Python
 ```bash
-python3 -m http.server 8000
+cd python
+pip install -r requirements.txt
+python main.py             # memasukkan password sendiri
+python main.py --contoh    # tiga contoh password
+python main.py --aturan    # menampilkan 27 aturan
+python uji_program.py      # pengujian K1, K2, dan K3
+```
+Pengujian K4 memerlukan `scipy`, `zxcvbn`, dan berkas `rockyou.txt` dari SecLists:
+```bash
+pip install scipy zxcvbn
+python uji_program.py --rockyou lokasi/rockyou.txt
 ```
 
-Setelah itu buka http://localhost:8000 di browser. Data penilaian dari versi lokal
-tetap masuk ke Supabase yang sama dengan label `sumber = lokal`, selama laptop terhubung internet.
+## Menjalankan web di komputer sendiri
+```bash
+python -m http.server 8000
+```
+Buka http://localhost:8000 di browser.
+
+## Sumber data
+- Daftar password umum: `10k-most-common.txt` dari [SecLists](https://github.com/danielmiessler/SecLists) (lisensi MIT). Yang dipakai hanya entri dengan panjang minimal 5 karakter, ditambah `password123`, `admin123`, `rahasia`, dan `indonesia`.
+- Data uji: `rockyou.txt` dari SecLists. Berkasnya tidak disertakan di sini karena berisi data bocor.
 
 ## Privasi
-Password hanya diproses di browser. Yang dikirim ke database hanya angka fitur
-(panjang, jumlah jenis karakter, kemiripan), skor, kategori sistem, dan kategori pilihan pengguna.
+Password hanya diproses di perangkat pengguna. Yang dikirim ke database hanya nilai input, skor, kategori sistem, dan kategori pilihan pengguna.
