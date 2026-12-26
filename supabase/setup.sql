@@ -1,5 +1,5 @@
 -- Jalankan sekali di Supabase: menu SQL Editor → New query → tempel → Run.
--- Tabel ini hanya menyimpan angka fitur dan penilaian, TIDAK menyimpan password.
+-- Tabel ini hanya menyimpan nilai input, hasil sistem, dan penilaian pengguna, TIDAK menyimpan password.
 
 create table if not exists public.penilaian_password (
   id                    bigint generated always as identity primary key,
